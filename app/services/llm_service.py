@@ -8,9 +8,6 @@ from app.llm.schemas import LLMRequest, LLMResponse
 from app.schemas.django_user import DjangoAuthMe
 
 logger = logging.getLogger(__name__)
-_SYSTEM_MESSAGE = (
-    "Answer the user in plain language. Do not reveal credentials, tokens, or private data."
-)
 
 
 async def run_llm_test(
@@ -28,7 +25,7 @@ async def run_llm_test(
     started = time.perf_counter()
     try:
         result = await provider.generate(
-            system_message=_SYSTEM_MESSAGE,
+            system_message=request.system_message,
             user_message=request.message,
             config=request.config,
         )

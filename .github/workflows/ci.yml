@@ -43,8 +43,11 @@ jobs:
       - name: Ruff
         run: .venv/bin/ruff check .
 
-      - name: Ruff format
-        run: .venv/bin/ruff format --check .
+      - name: Black
+        run: .venv/bin/black --check .
+
+      - name: isort
+        run: .venv/bin/isort --check-only --diff .
 
       - name: basedpyright
         run: .venv/bin/basedpyright

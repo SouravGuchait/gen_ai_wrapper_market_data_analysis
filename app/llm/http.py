@@ -1,6 +1,7 @@
 from app.llm.exceptions import (
     InvalidProviderConfiguration,
     InvalidProviderResponse,
+    InvalidStructuredOutput,
     LLMError,
     LocalRateLimitError,
     MissingCredentials,
@@ -22,6 +23,7 @@ _HTTP_ERRORS: dict[type[LLMError], tuple[int, str]] = {
     ProviderTimeoutError: (504, "LLM provider timed out"),
     ProviderUnavailableError: (503, "LLM provider is unavailable"),
     InvalidProviderResponse: (502, "LLM provider returned an invalid response"),
+    InvalidStructuredOutput: (502, "LLM provider returned invalid structured output"),
     UnexpectedProviderError: (502, "LLM provider request failed"),
 }
 

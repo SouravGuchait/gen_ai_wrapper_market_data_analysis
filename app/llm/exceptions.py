@@ -38,6 +38,10 @@ class InvalidProviderResponse(LLMError):
     """The provider response could not be normalized."""
 
 
+class InvalidStructuredOutput(LLMError):
+    """The provider output did not match the requested schema. Do not retry."""
+
+
 class UnexpectedProviderError(LLMError):
     """The provider failed in a way that should not be retried."""
 

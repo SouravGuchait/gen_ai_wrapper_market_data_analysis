@@ -1,13 +1,13 @@
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from openai import AsyncOpenAI, AuthenticationError, RateLimitError
-from openai.types.chat import ChatCompletion
-from openai.types.chat.chat_completion import Choice
-from openai.types.chat.chat_completion_message import ChatCompletionMessage
-from openai.types.completion_usage import CompletionUsage
+from langchain_core.messages import AIMessage
+from langchain_openai import ChatOpenAI
+from openai import AuthenticationError, RateLimitError
+from pydantic import SecretStr
 
 from app.api.dependencies import logger as dependency_logger
 from app.clients.django import DjangoClient
@@ -22,23 +22,12 @@ _SECRET = "sk-test-secret"
 _PROMPT = "Explain what a moving average is"
 
 
-def _completion() -> ChatCompletion:
-    return ChatCompletion(
+def _message() -> AIMessage:
+    return AIMessage(
+        content="A moving average smooths prices.",
         id="provider-request-1",
-        choices=[
-            Choice(
-                index=0,
-                message=ChatCompletionMessage(
-                    role="assistant",
-                    content="A moving average smooths prices.",
-                ),
-                finish_reason="stop",
-            )
-        ],
-        created=1,
-        model="configured-model",
-        object="chat.completion",
-        usage=CompletionUsage(prompt_tokens=20, completion_tokens=50, total_tokens=70),
+        response_metadata={"finish_reason": "stop"},
+        usage_metadata={"input_tokens": 20, "output_tokens": 50, "total_tokens": 70},
     )
 
 
@@ -67,7 +56,7 @@ def _prepare(
     django_status: int = 200,
     limit: int = 10,
     configure_provider: bool = True,
-) -> tuple[AsyncOpenAI | None, AsyncMock | None]:
+) -> tuple[ChatOpenAI | None, AsyncMock | None]:
     async def handler(_request: httpx.Request) -> httpx.Response:
         if django_status == 200:
             return httpx.Response(200, json={"id": 21, "username": "alice"})
@@ -80,21 +69,27 @@ def _prepare(
     app.state.llm_rate_limiter = RateLimiter(limit, 60)
     if not configure_provider:
         return None, None
-    client = AsyncOpenAI(api_key="unused", base_url="https://example.invalid/v1", max_retries=0)
+    model = ChatOpenAI(
+        model="configured-model",
+        api_key=SecretStr("unused"),
+        base_url="https://example.invalid/v1",
+        max_retries=0,
+        timeout=5,
+    )
 
     async def sleeper(_delay: float) -> None:
         return None
 
-    app.state.llm_provider = OpenAICompatibleProvider(provider_config(_settings()), client, sleeper)
-    return client, AsyncMock(return_value=_completion())
+    app.state.llm_provider = OpenAICompatibleProvider(provider_config(_settings()), model, sleeper)
+    return model, AsyncMock(return_value=_message())
 
 
 def test_llm_test_requires_authentication() -> None:
-    sdk, mock = _prepare()
-    assert sdk is not None
+    model, mock = _prepare()
+    assert model is not None
     assert mock is not None
     try:
-        with patch.object(sdk.chat.completions, "create", mock), TestClient(app) as client:
+        with patch.object(ChatOpenAI, "ainvoke", mock), TestClient(app) as client:
             response = client.post("/api/v1/llm/test", json={"message": _PROMPT})
     finally:
         _clear_state()
@@ -104,11 +99,11 @@ def test_llm_test_requires_authentication() -> None:
 
 
 def test_llm_test_rejects_invalid_django_token() -> None:
-    sdk, mock = _prepare(django_status=401)
-    assert sdk is not None
+    model, mock = _prepare(django_status=401)
+    assert model is not None
     assert mock is not None
     try:
-        with patch.object(sdk.chat.completions, "create", mock), TestClient(app) as client:
+        with patch.object(ChatOpenAI, "ainvoke", mock), TestClient(app) as client:
             response = client.post(
                 "/api/v1/llm/test",
                 json={"message": _PROMPT},
@@ -123,12 +118,12 @@ def test_llm_test_rejects_invalid_django_token() -> None:
 
 
 def test_llm_test_returns_normalized_response() -> None:
-    sdk, mock = _prepare()
-    assert sdk is not None
+    model, mock = _prepare()
+    assert model is not None
     assert mock is not None
     try:
         with (
-            patch.object(sdk.chat.completions, "create", mock),
+            patch.object(ChatOpenAI, "ainvoke", mock),
             patch.object(llm_logger, "info") as log_info,
             TestClient(app) as client,
         ):
@@ -160,11 +155,11 @@ def test_llm_test_returns_normalized_response() -> None:
 
 
 def test_llm_test_rejects_invalid_input() -> None:
-    sdk, mock = _prepare()
-    assert sdk is not None
+    model, mock = _prepare()
+    assert model is not None
     assert mock is not None
     try:
-        with patch.object(sdk.chat.completions, "create", mock), TestClient(app) as client:
+        with patch.object(ChatOpenAI, "ainvoke", mock), TestClient(app) as client:
             response = client.post(
                 "/api/v1/llm/test",
                 json={"message": "  "},
@@ -179,23 +174,23 @@ def test_llm_test_rejects_invalid_input() -> None:
 
 
 def test_llm_test_reports_provider_failures_without_sdk_text() -> None:
-    request = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+    request = httpx2.Request("POST", "https://example.invalid/v1/chat/completions")
     limited = RateLimitError(
         f"slow down {_SECRET}",
-        response=httpx.Response(429, request=request),
+        response=httpx2.Response(429, request=request),
         body=None,
     )
     denied = AuthenticationError(
         f"bad {_SECRET}",
-        response=httpx.Response(401, request=request),
+        response=httpx2.Response(401, request=request),
         body=None,
     )
-    sdk, _mock = _prepare()
-    assert sdk is not None
+    model, _mock = _prepare()
+    assert model is not None
     assert _mock is not None
     try:
         with (
-            patch.object(sdk.chat.completions, "create", AsyncMock(side_effect=[limited, denied])),
+            patch.object(ChatOpenAI, "ainvoke", AsyncMock(side_effect=[limited, denied])),
             TestClient(app) as client,
         ):
             headers = {"Authorization": "Bearer test-access-token"}
@@ -217,11 +212,11 @@ def test_llm_test_reports_provider_failures_without_sdk_text() -> None:
 
 
 def test_local_throttle_uses_one_limiter_instance() -> None:
-    sdk, mock = _prepare(limit=1)
-    assert sdk is not None
+    model, mock = _prepare(limit=1)
+    assert model is not None
     assert mock is not None
     try:
-        with patch.object(sdk.chat.completions, "create", mock), TestClient(app) as client:
+        with patch.object(ChatOpenAI, "ainvoke", mock), TestClient(app) as client:
             headers = {"Authorization": "Bearer test-access-token"}
             first = client.post("/api/v1/llm/test", json={"message": _PROMPT}, headers=headers)
             second = client.post("/api/v1/llm/test", json={"message": _PROMPT}, headers=headers)

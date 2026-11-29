@@ -67,8 +67,34 @@ They do not record the prompt, API keys, or bearer token. This is service-side
 audit context. Django's documented `/api/v1/audit/` API is read-only, so this
 feature does not post a new audit event.
 
-The standard suite mocks the OpenAI SDK and Django. It does not call xAI or
-OpenRouter. The latest local run passed 65 tests.
+## Feature 003.1: LangChain provider abstraction
+
+The same xAI and OpenRouter settings now build one LangChain `ChatOpenAI`
+model. `POST /api/v1/llm/test` and `POST /api/v1/assistant/chat/` both use that
+model. Chat accepts `{"message": "...", "conversation_id": null}`. A successful
+body is `{"success": true, "data": {...}, "errors": null}`. `conversation_id`
+is echoed when the client sends one. Nothing is stored, so one user cannot
+read another user's messages by reusing an id.
+
+Prompt text lives in versioned definitions: `basic_chat_v1`,
+`rule_interpreter_v1`, `intent_classifier_v1`, and `ai_assistant_v1`. Chat uses
+`basic_chat_v1`. Structured calls validate Pydantic models such as `RuleDraft`.
+Invalid structured output is not retried. Timeouts, rate limits, and provider
+outages still stop at `LLM_MAX_RETRIES`.
+
+The Gradio playground is a separate Compose profile. It posts to the FastAPI
+chat endpoint and does not create a provider client. Start it with:
+
+```bash
+docker compose --profile playground up --build playground
+```
+
+The host port is `127.0.0.1:7860`. Set `GRADIO_API_BASE_URL` before running
+`python -m app.playground.gradio_app` outside Compose. Paste a Django access
+token into the playground. Do not put a provider key there.
+
+The standard suite mocks LangChain and Django. It does not call xAI,
+OpenRouter, or Gradio's server. The latest local run passed 83 tests.
 
 ## Run locally
 
@@ -140,4 +166,4 @@ pre-commit install
 ```
 
 That writes an executable `.git/hooks/pre-commit`. On commit it runs `ruff check`,
-`ruff format --check`, and `.venv/bin/basedpyright`.
+`black --check`, `isort --check-only`, and `.venv/bin/basedpyright`.

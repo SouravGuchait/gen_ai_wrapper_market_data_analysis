@@ -17,6 +17,7 @@ class LLMResponse(BaseModel):
     usage: TokenUsage
     request_id: str = ""
     duration_seconds: float
+    error: str = ""
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class ProviderConfig:
 @dataclass(frozen=True)
 class LLMRequest:
     message: str
+    system_message: str
     config: GenerationConfig
     request_id: str
     user_id: str

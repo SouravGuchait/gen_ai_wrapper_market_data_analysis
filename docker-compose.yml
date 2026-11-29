@@ -55,3 +55,20 @@ services:
     volumes:
       - .:/app
       - ./logs:/var/log/ai
+
+  playground:
+    profiles: ["playground"]
+    image: fpi-api:dev
+    restart: "no"
+    command:
+      - python
+      - -m
+      - app.playground.gradio_app
+    environment:
+      GRADIO_API_BASE_URL: http://api:8002
+      GRADIO_SERVER_NAME: 0.0.0.0
+      GRADIO_SERVER_PORT: "7860"
+    ports:
+      - "127.0.0.1:7860:7860"
+    depends_on:
+      - api

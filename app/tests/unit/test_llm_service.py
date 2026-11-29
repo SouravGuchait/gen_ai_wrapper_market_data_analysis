@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 import pytest
+from pydantic import BaseModel
 
 from app.llm.exceptions import LocalRateLimitError, ProviderTimeoutError
 from app.llm.rate_limit import RateLimiter
@@ -19,6 +20,7 @@ class _Provider:
         self.result = result
         self.error = error
         self.user_message = ""
+        self.system_message = ""
 
     async def generate(
         self,
@@ -27,13 +29,25 @@ class _Provider:
         user_message: str,
         config: GenerationConfig,
     ) -> LLMResponse:
-        del system_message, config
+        del config
+        self.system_message = system_message
         self.user_message = user_message
         if self.error is not None:
             raise self.error
         if self.result is None:
             raise ProviderTimeoutError("LLM provider timed out")
         return self.result
+
+    async def generate_structured[T: BaseModel](
+        self,
+        *,
+        system_message: str,
+        user_message: str,
+        config: GenerationConfig,
+        schema: type[T],
+    ) -> T:
+        del system_message, user_message, config, schema
+        raise RuntimeError("structured output is not used by this test")
 
     async def aclose(self) -> None:
         return None
@@ -42,6 +56,7 @@ class _Provider:
 def _request(user_id: str = "21") -> LLMRequest:
     return LLMRequest(
         message=_PROMPT,
+        system_message="system",
         config=GenerationConfig(temperature=0.0, max_output_tokens=32, timeout_seconds=5.0),
         request_id="request-1",
         user_id=user_id,

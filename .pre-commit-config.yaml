@@ -3,8 +3,18 @@ repos:
     rev: v0.9.9
     hooks:
       - id: ruff
-      - id: ruff-format
+
+  - repo: https://github.com/psf/black
+    rev: 26.10.1
+    hooks:
+      - id: black
         args: [--check]
+
+  - repo: https://github.com/PyCQA/isort
+    rev: 9.0.2
+    hooks:
+      - id: isort
+        args: [--check-only, --diff]
 
   - repo: local
     hooks:

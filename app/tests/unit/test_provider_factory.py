@@ -38,7 +38,7 @@ def test_xai_provider_initialization() -> None:
         assert provider.model_id == "configured-model"
         assert provider.base_url == "https://example.invalid/v1"
         assert provider.extra_headers == ()
-        assert str(provider._client.base_url).rstrip("/") == "https://example.invalid/v1"
+        assert str(provider._model.openai_api_base).rstrip("/") == "https://example.invalid/v1"
         assert "xai-test-key" not in repr(provider)
     finally:
         asyncio.run(provider.aclose())
@@ -65,8 +65,12 @@ def test_provider_factory_selects_credentials_for_the_configured_provider() -> N
     try:
         assert xai.provider_name == "xai"
         assert openrouter.provider_name == "openrouter"
-        assert xai._client.api_key == "xai-test-key"
-        assert openrouter._client.api_key == "openrouter-test-key"
+        xai_key = xai._model.openai_api_key
+        openrouter_key = openrouter._model.openai_api_key
+        assert isinstance(xai_key, SecretStr)
+        assert isinstance(openrouter_key, SecretStr)
+        assert xai_key.get_secret_value() == "xai-test-key"
+        assert openrouter_key.get_secret_value() == "openrouter-test-key"
     finally:
         asyncio.run(xai.aclose())
         asyncio.run(openrouter.aclose())
