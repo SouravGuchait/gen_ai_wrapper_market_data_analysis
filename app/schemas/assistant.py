@@ -16,6 +16,28 @@ class ChatRequest(BaseModel):
             raise ValueError("message must contain non-whitespace characters")
         return value
 
+    @field_validator("conversation_id")
+    @classmethod
+    def blank_conversation_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if cleaned == "":
+            return None
+        return cleaned
 
-class ChatResponse(BaseModel):
-    status: str
+
+class ChatData(BaseModel):
+    conversation_id: str | None = None
+    response: str
+    provider: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+
+
+class ChatEnvelope(BaseModel):
+    success: bool
+    data: ChatData | None = None
+    errors: list[str] | None = None

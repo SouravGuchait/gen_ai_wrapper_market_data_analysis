@@ -3,12 +3,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPBearer
 
+from app.ai.prompts.basic_chat import BASIC_CHAT
 from app.api.dependencies import get_current_django_user, get_llm_provider, get_llm_rate_limiter
 from app.core.config import get_settings
 from app.core.request_id import read_request_id
+from app.llm.model_config import generation_config
 from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.llm.rate_limit import RateLimiter
-from app.llm.schemas import GenerationConfig, LLMRequest
+from app.llm.schemas import LLMRequest
+from app.prompts.registry import render_prompt
 from app.schemas.django_user import DjangoAuthMe
 from app.schemas.llm import LLMTestData, LLMTestEnvelope, LLMTestRequest
 from app.services.llm_service import audit_user_id, run_llm_test
@@ -30,16 +33,14 @@ async def test_llm(
     limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
 ) -> LLMTestEnvelope:
     settings = get_settings()
+    rendered = render_prompt(BASIC_CHAT, {"message": payload.message})
     result = await run_llm_test(
         provider,
         limiter,
         LLMRequest(
-            message=payload.message,
-            config=GenerationConfig(
-                temperature=settings.llm_temperature,
-                max_output_tokens=settings.llm_max_output_tokens,
-                timeout_seconds=settings.llm_timeout_seconds,
-            ),
+            message=rendered.user_message,
+            system_message=rendered.system_message,
+            config=generation_config(settings),
             request_id=read_request_id(request),
             user_id=audit_user_id(user),
         ),

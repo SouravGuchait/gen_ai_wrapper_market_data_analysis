@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     )
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8002, ge=1, le=65535)
-    django_api_base_url: HttpUrl = HttpUrl("http://localhost:8000/")
+    django_api_base_url: HttpUrl = HttpUrl(
+        os.getenv("DJANGO_API_BASE_URL", "http://127.0.0.1:8501/")
+    )
     django_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     django_max_response_bytes: int = Field(default=1_048_576, gt=0, le=10_485_760)
     # Override Host when base URL host is not in Django ALLOWED_HOSTS

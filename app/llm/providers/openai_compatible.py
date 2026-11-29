@@ -1,25 +1,24 @@
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 
+from langchain_core.exceptions import OutputParserException
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
 from openai import (
     APIConnectionError,
-    APIError,
     APIStatusError,
     APITimeoutError,
-    AsyncOpenAI,
     AuthenticationError,
+    InternalServerError,
     RateLimitError,
 )
-from openai.types.chat import (
-    ChatCompletion,
-    ChatCompletionMessageParam,
-    ChatCompletionSystemMessageParam,
-    ChatCompletionUserMessageParam,
-)
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.llm.exceptions import (
     InvalidProviderResponse,
+    InvalidStructuredOutput,
     LLMError,
     ProviderAuthenticationError,
     ProviderRateLimitError,
@@ -34,19 +33,42 @@ Sleeper = Callable[[float], Awaitable[None]]
 _BACKOFF_BASE_SECONDS = 0.25
 _BACKOFF_CAP_SECONDS = 2.0
 _BACKOFF_MULTIPLIER = 2
-_AUTH_FAILURES = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+logger = logging.getLogger(__name__)
+
+_MappedError = tuple[type[Exception], type[LLMError], str]
+_MAPPED_ERRORS: tuple[_MappedError, ...] = (
+    (APITimeoutError, ProviderTimeoutError, "LLM provider timed out"),
+    (RateLimitError, ProviderRateLimitError, "LLM provider rate limit exceeded"),
+    (APIConnectionError, ProviderUnavailableError, "LLM provider is unavailable"),
+    (InternalServerError, ProviderUnavailableError, "LLM provider is unavailable"),
+    (AuthenticationError, ProviderAuthenticationError, "LLM provider rejected the credentials"),
+    (
+        OutputParserException,
+        InvalidStructuredOutput,
+        "LLM provider returned invalid structured output",
+    ),
+    (ValidationError, InvalidStructuredOutput, "LLM provider returned invalid structured output"),
+)
+
+
+class StructuredPayload(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True, extra="ignore")
+
+    raw: AIMessage
+    parsed: object | None = None
+    parsing_error: BaseException | None = None
 
 
 class OpenAICompatibleProvider:
-    """xAI and OpenRouter share one OpenAI-compatible chat client."""
+    """xAI and OpenRouter share one LangChain OpenAI-compatible chat model."""
 
-    def __init__(self, config: ProviderConfig, client: AsyncOpenAI, sleeper: Sleeper) -> None:
+    def __init__(self, config: ProviderConfig, model: ChatOpenAI, sleeper: Sleeper) -> None:
         self._config: ProviderConfig = config
         self.provider_name: str = config.provider_name
         self.model_id: str = config.model_id
         self.base_url: str = config.base_url
         self.extra_headers: tuple[tuple[str, str], ...] = config.extra_headers
-        self._client: AsyncOpenAI = client
+        self._model: ChatOpenAI = model
         self._sleep: Sleeper = sleeper
 
     def __repr__(self) -> str:
@@ -59,73 +81,125 @@ class OpenAICompatibleProvider:
         user_message: str,
         config: GenerationConfig,
     ) -> LLMResponse:
+        messages = _messages(system_message, user_message)
         started = asyncio.get_running_loop().time()
-        completion = await self._call_with_retry(_messages(system_message, user_message), config)
+        message = await self._call_with_retry(lambda: self._invoke(messages, config))
         elapsed = asyncio.get_running_loop().time() - started
-        return _response(self.provider_name, self.model_id, completion, elapsed)
+        return _response(self.provider_name, self.model_id, message, elapsed)
+
+    async def generate_structured[T: BaseModel](
+        self,
+        *,
+        system_message: str,
+        user_message: str,
+        config: GenerationConfig,
+        schema: type[T],
+    ) -> T:
+        messages = _messages(system_message, user_message)
+        started = asyncio.get_running_loop().time()
+        try:
+            parsed, raw = await self._call_with_retry(
+                lambda: self._invoke_structured(messages, config, schema)
+            )
+        except LLMError as exc:
+            logger.warning(
+                "llm_structured_failed provider=%s model=%s error=%s",
+                self.provider_name,
+                self.model_id,
+                type(exc).__name__,
+            )
+            raise
+        usage = _usage(raw)
+        logger.info(
+            "llm_structured provider=%s model=%s duration_ms=%d input_tokens=%d "
+            "output_tokens=%d total_tokens=%d request_id=%s error=",
+            self.provider_name,
+            self.model_id,
+            int((asyncio.get_running_loop().time() - started) * 1000),
+            usage.input_tokens,
+            usage.output_tokens,
+            usage.total_tokens,
+            raw.id or "",
+        )
+        return parsed
 
     async def aclose(self) -> None:
-        await self._client.close()
+        await self._model.root_async_client.close()
 
-    async def _call_with_retry(
-        self,
-        messages: list[ChatCompletionMessageParam],
-        config: GenerationConfig,
-    ) -> ChatCompletion:
+    async def _call_with_retry[T](self, call: Callable[[], Awaitable[T]]) -> T:
         attempt = 0
         while True:
             try:
-                return await self._create(messages, config)
+                return await call()
             except TransientLLMError:
                 if attempt >= self._config.max_retries:
                     raise
                 delay = _BACKOFF_BASE_SECONDS * (_BACKOFF_MULTIPLIER**attempt)
-                delay = min(delay, _BACKOFF_CAP_SECONDS)
-                await self._sleep(delay)
+                await self._sleep(min(delay, _BACKOFF_CAP_SECONDS))
                 attempt += 1
 
-    async def _create(
-        self,
-        messages: list[ChatCompletionMessageParam],
-        config: GenerationConfig,
-    ) -> ChatCompletion:
+    async def _invoke(self, messages: list[BaseMessage], config: GenerationConfig) -> AIMessage:
         try:
-            return await self._client.chat.completions.create(
-                model=self.model_id,
-                messages=messages,
+            return await self._model.ainvoke(
+                messages,
                 temperature=config.temperature,
                 max_tokens=config.max_output_tokens,
-                timeout=config.timeout_seconds,
-                extra_headers=dict(self.extra_headers),
             )
-        except APITimeoutError:
-            raise ProviderTimeoutError("LLM provider timed out") from None
-        except APIConnectionError:
-            raise ProviderUnavailableError("LLM provider is unavailable") from None
-        except AuthenticationError:
-            raise ProviderAuthenticationError("LLM provider rejected the credentials") from None
-        except RateLimitError:
-            raise ProviderRateLimitError("LLM provider rate limit exceeded") from None
-        except APIStatusError as exc:
-            raise _status_error(exc.status_code) from None
-        except APIError:
-            raise UnexpectedProviderError("LLM provider request failed") from None
+        except Exception as exc:
+            raise _provider_error(exc) from None
+
+    async def _invoke_structured[T: BaseModel](
+        self,
+        messages: list[BaseMessage],
+        config: GenerationConfig,
+        schema: type[T],
+    ) -> tuple[T, AIMessage]:
+        runnable = self._model.with_structured_output(
+            schema,
+            method="function_calling",
+            include_raw=True,
+        )
+        try:
+            payload = await runnable.ainvoke(
+                messages,
+                temperature=config.temperature,
+                max_tokens=config.max_output_tokens,
+            )
+        except Exception as exc:
+            raise _provider_error(exc) from None
+        return _parse_structured(schema, payload)
 
 
-def _messages(system_message: str, user_message: str) -> list[ChatCompletionMessageParam]:
-    messages: list[ChatCompletionMessageParam] = []
+def _messages(system_message: str, user_message: str) -> list[BaseMessage]:
+    messages: list[BaseMessage] = []
     cleaned_system = system_message.strip()
     if cleaned_system != "":
-        system: ChatCompletionSystemMessageParam = {"role": "system", "content": cleaned_system}
-        messages.append(system)
-    user: ChatCompletionUserMessageParam = {"role": "user", "content": user_message}
-    messages.append(user)
+        messages.append(SystemMessage(content=cleaned_system))
+    messages.append(HumanMessage(content=user_message))
     return messages
+
+
+def _provider_error(exc: Exception) -> LLMError:
+    mapped = _mapped_error(exc)
+    if mapped is not None:
+        return mapped
+    if isinstance(exc, APIStatusError):
+        return _status_error(exc.status_code)
+    return UnexpectedProviderError("LLM provider request failed")
+
+
+def _mapped_error(exc: Exception) -> LLMError | None:
+    if isinstance(exc, LLMError):
+        return exc
+    for error_type, mapped_type, message in _MAPPED_ERRORS:
+        if isinstance(exc, error_type):
+            return mapped_type(message)
+    return None
 
 
 def _status_error(status_code: int) -> LLMError:
     error: LLMError = UnexpectedProviderError("LLM provider request failed")
-    if status_code in _AUTH_FAILURES:
+    if status_code in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
         error = ProviderAuthenticationError("LLM provider rejected the credentials")
     elif status_code == HTTPStatus.TOO_MANY_REQUESTS:
         error = ProviderRateLimitError("LLM provider rate limit exceeded")
@@ -134,28 +208,47 @@ def _status_error(status_code: int) -> LLMError:
     return error
 
 
-def _response(provider: str, model: str, completion: ChatCompletion, elapsed: float) -> LLMResponse:
-    if len(completion.choices) == 0:
+def _parse_structured[T: BaseModel](schema: type[T], payload: object) -> tuple[T, AIMessage]:
+    try:
+        structured = StructuredPayload.model_validate(payload)
+    except ValidationError:
+        raise InvalidStructuredOutput("LLM provider returned invalid structured output") from None
+    if structured.parsing_error is not None or structured.parsed is None:
+        raise InvalidStructuredOutput("LLM provider returned invalid structured output")
+    try:
+        return schema.model_validate(structured.parsed), structured.raw
+    except ValidationError:
+        raise InvalidStructuredOutput("LLM provider returned invalid structured output") from None
+
+
+def _response(provider: str, model: str, message: AIMessage, elapsed: float) -> LLMResponse:
+    text = message.content
+    if not isinstance(text, str) or text.strip() == "":
         raise InvalidProviderResponse("LLM provider returned an invalid response")
-    choice = completion.choices[0]
-    content = choice.message.content
-    if content is None or content.strip() == "":
-        raise InvalidProviderResponse("LLM provider returned an invalid response")
-    finish_reason = str(choice.finish_reason)
-    usage = TokenUsage()
-    reported = completion.usage
-    if reported is not None:
-        usage = TokenUsage(
-            input_tokens=reported.prompt_tokens,
-            output_tokens=reported.completion_tokens,
-            total_tokens=reported.total_tokens,
-        )
+    finish_reason = ""
+    if "finish_reason" in message.response_metadata:
+        finish_reason = str(message.response_metadata["finish_reason"])
+    request_id = ""
+    if message.id is not None:
+        request_id = message.id
     return LLMResponse(
-        text=content,
+        text=text,
         provider=provider,
         model=model,
         finish_reason=finish_reason,
-        usage=usage,
-        request_id=completion.id,
+        usage=_usage(message),
+        request_id=request_id,
         duration_seconds=round(elapsed, 6),
+        error="",
+    )
+
+
+def _usage(message: AIMessage) -> TokenUsage:
+    reported = message.usage_metadata
+    if reported is None:
+        return TokenUsage()
+    return TokenUsage(
+        input_tokens=reported["input_tokens"],
+        output_tokens=reported["output_tokens"],
+        total_tokens=reported["total_tokens"],
     )

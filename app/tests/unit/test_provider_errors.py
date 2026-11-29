@@ -1,23 +1,22 @@
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_openai import ChatOpenAI
 from openai import (
     APIConnectionError,
     APITimeoutError,
-    AsyncOpenAI,
     AuthenticationError,
     BadRequestError,
     InternalServerError,
     RateLimitError,
 )
-from openai.types.chat import ChatCompletion
-from openai.types.chat.chat_completion import Choice
-from openai.types.chat.chat_completion_message import ChatCompletionMessage
-from openai.types.completion_usage import CompletionUsage
+from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.llm.exceptions import (
@@ -60,53 +59,46 @@ def _settings(**overrides: object) -> Settings:
     return Settings.model_validate(payload)
 
 
-def _completion(
-    content: str | None,
-    *,
-    usage: CompletionUsage | None,
-    choices: list[Choice] | None = None,
-) -> ChatCompletion:
-    selected = choices
-    if selected is None:
-        selected = [
-            Choice(
-                index=0,
-                message=ChatCompletionMessage(role="assistant", content=content),
-                finish_reason="stop",
-            )
-        ]
-    return ChatCompletion(
+def _message(content: str, *, usage: bool = True) -> AIMessage:
+    if usage:
+        return AIMessage(
+            content=content,
+            id="provider-request-1",
+            response_metadata={"finish_reason": "stop"},
+            usage_metadata={"input_tokens": 20, "output_tokens": 50, "total_tokens": 70},
+        )
+    return AIMessage(
+        content=content,
         id="provider-request-1",
-        choices=selected,
-        created=1,
-        model="configured-model",
-        object="chat.completion",
-        usage=usage,
+        response_metadata={"finish_reason": "stop"},
     )
 
 
-def _usage() -> CompletionUsage:
-    return CompletionUsage(prompt_tokens=20, completion_tokens=50, total_tokens=70)
-
-
-def _request() -> httpx.Request:
-    return httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+def _request() -> httpx2.Request:
+    return httpx2.Request("POST", "https://example.invalid/v1/chat/completions")
 
 
 class _StatusError(Protocol):
-    def __call__(self, message: str, *, response: httpx.Response, body: object) -> Exception: ...
+    def __call__(
+        self,
+        message: str,
+        *,
+        response: httpx2.Response,
+        body: object,
+    ) -> Exception: ...
 
 
 def _http_error(status_code: int, error_type: _StatusError, message: str) -> Exception:
-    response = httpx.Response(status_code, request=_request())
+    request = _request()
+    response = httpx2.Response(status_code, request=request)
     return error_type(message, response=response, body={"api_key": _SECRET})
 
 
 async def _generate(
     *,
-    result: ChatCompletion | None = None,
+    result: AIMessage | None = None,
     error: Exception | None = None,
-    sequence: list[object] | None = None,
+    sequence: Sequence[object] | None = None,
     max_retries: int = 0,
     provider_name: str = "xai",
 ) -> Generated:
@@ -115,10 +107,16 @@ async def _generate(
     async def sleeper(delay: float) -> None:
         delays.append(delay)
 
-    client = AsyncOpenAI(api_key="unused", base_url="https://example.invalid/v1", max_retries=0)
+    model = ChatOpenAI(
+        model="configured-model",
+        api_key=SecretStr("unused"),
+        base_url="https://example.invalid/v1",
+        max_retries=0,
+        timeout=5,
+    )
     provider = OpenAICompatibleProvider(
         provider_config(_settings(llm_provider=provider_name, llm_max_retries=max_retries)),
-        client,
+        model,
         sleeper,
     )
     mock = AsyncMock()
@@ -131,7 +129,7 @@ async def _generate(
     caught: Exception | None = None
     generated: LLMResponse | None = None
     try:
-        with patch.object(client.chat.completions, "create", mock):
+        with patch.object(ChatOpenAI, "ainvoke", mock):
             generated = await provider.generate(
                 system_message="system",
                 user_message="Explain what a moving average is",
@@ -146,9 +144,9 @@ async def _generate(
 
 def _run(
     *,
-    result: ChatCompletion | None = None,
+    result: AIMessage | None = None,
     error: Exception | None = None,
-    sequence: list[object] | None = None,
+    sequence: Sequence[object] | None = None,
     max_retries: int = 0,
     provider_name: str = "xai",
 ) -> Generated:
@@ -164,7 +162,7 @@ def _run(
 
 
 def test_successful_response_is_normalized() -> None:
-    generated = _run(result=_completion("A moving average smooths prices.", usage=_usage()))
+    generated = _run(result=_message("A moving average smooths prices."))
     result = generated.result
 
     assert generated.error is None
@@ -175,21 +173,21 @@ def test_successful_response_is_normalized() -> None:
     assert result.finish_reason == "stop"
     assert result.request_id == "provider-request-1"
     assert result.duration_seconds >= 0
-    assert result.usage is not None
+    assert result.error == ""
     assert result.usage.input_tokens == 20
     assert result.usage.output_tokens == 50
     assert result.usage.total_tokens == 70
     call = generated.mock.await_args
     assert call is not None
-    messages = call.kwargs["messages"]
-    assert messages[1]["content"] == "Explain what a moving average is"
-    assert call.kwargs["model"] == "configured-model"
-    assert call.kwargs["extra_headers"] == {}
+    messages = call.args[0]
+    assert isinstance(messages[-1], HumanMessage)
+    assert messages[-1].content == "Explain what a moving average is"
+    assert call.kwargs["max_tokens"] == 32
     assert _SECRET not in repr(result)
 
 
 def test_token_usage_can_be_absent() -> None:
-    generated = _run(result=_completion("A moving average smooths prices.", usage=None))
+    generated = _run(result=_message("A moving average smooths prices.", usage=False))
 
     assert generated.result is not None
     assert generated.result.usage.input_tokens == 0
@@ -198,15 +196,14 @@ def test_token_usage_can_be_absent() -> None:
 
 
 @pytest.mark.parametrize(
-    "completion",
+    "message",
     [
-        _completion(None, usage=_usage()),
-        _completion("   ", usage=_usage()),
-        _completion("ignored", usage=_usage(), choices=[]),
+        _message(""),
+        _message("   "),
     ],
 )
-def test_empty_provider_response_is_rejected(completion: ChatCompletion) -> None:
-    generated = _run(result=completion)
+def test_empty_provider_response_is_rejected(message: AIMessage) -> None:
+    generated = _run(result=message)
 
     assert isinstance(generated.error, InvalidProviderResponse)
 
@@ -245,7 +242,7 @@ def test_provider_errors_are_normalized(
 
 
 def test_timeout_is_retried_and_authentication_failure_is_not() -> None:
-    success = _completion("Recovered.", usage=None)
+    success = _message("Recovered.", usage=False)
     timeout = _run(
         sequence=[APITimeoutError(request=_request()), success],
         max_retries=1,
@@ -265,44 +262,53 @@ def test_timeout_is_retried_and_authentication_failure_is_not() -> None:
     assert denied.delays == []
 
 
-def test_openrouter_headers_are_sent() -> None:
-    async def call() -> AsyncMock:
-        client = AsyncOpenAI(api_key="unused", base_url="https://openrouter.example/api/v1")
+def test_retry_limit_stops_after_the_configured_attempts() -> None:
+    generated = _run(
+        sequence=[APITimeoutError(request=_request()), APITimeoutError(request=_request())],
+        max_retries=1,
+    )
 
-        async def sleeper(_delay: float) -> None:
-            return None
+    assert isinstance(generated.error, ProviderTimeoutError)
+    assert generated.mock.await_count == 2
+    assert generated.delays == [0.25]
 
-        provider = OpenAICompatibleProvider(
-            provider_config(
-                _settings(
-                    llm_provider="openrouter",
-                    openrouter_api_key="openrouter-test-key",
-                    openrouter_base_url="https://openrouter.example/api/v1",
-                    openrouter_http_referer="https://app.example",
-                    openrouter_app_title="Market Data AI",
-                )
-            ),
-            client,
-            sleeper,
+
+def test_rate_limit_is_retried() -> None:
+    generated = _run(
+        sequence=[
+            _http_error(429, RateLimitError, "slow down"),
+            _message("Recovered.", usage=False),
+        ],
+        max_retries=1,
+    )
+
+    assert generated.error is None
+    assert generated.result is not None
+    assert generated.result.text == "Recovered."
+    assert generated.mock.await_count == 2
+
+
+def test_openrouter_headers_are_configured() -> None:
+    provider = create_llm_provider(
+        _settings(
+            llm_provider="openrouter",
+            openrouter_api_key="openrouter-test-key",
+            openrouter_base_url="https://openrouter.example/api/v1",
+            openrouter_http_referer="https://app.example",
+            openrouter_app_title="Market Data AI",
         )
-        mock = AsyncMock(return_value=_completion("ok", usage=None))
-        try:
-            with patch.object(client.chat.completions, "create", mock):
-                await provider.generate(
-                    system_message="system",
-                    user_message="hello",
-                    config=_CONFIG,
-                )
-        finally:
-            await provider.aclose()
-        return mock
-
-    mock = asyncio.run(call())
-    call_args = mock.await_args
-    assert call_args is not None
-    headers = call_args.kwargs["extra_headers"]
-    assert headers["HTTP-Referer"] == "https://app.example"
-    assert headers["X-Title"] == "Market Data AI"
+    )
+    try:
+        headers = provider._model.default_headers
+        assert headers is not None
+        assert headers["HTTP-Referer"] == "https://app.example"
+        assert headers["X-Title"] == "Market Data AI"
+        assert provider.extra_headers == (
+            ("HTTP-Referer", "https://app.example"),
+            ("X-Title", "Market Data AI"),
+        )
+    finally:
+        asyncio.run(provider.aclose())
 
 
 def test_provider_repr_hides_the_api_key() -> None:
@@ -310,5 +316,6 @@ def test_provider_repr_hides_the_api_key() -> None:
     try:
         assert _SECRET not in repr(provider)
         assert _SECRET not in repr(provider._config)
+        assert _SECRET not in repr(provider._model)
     finally:
         asyncio.run(provider.aclose())

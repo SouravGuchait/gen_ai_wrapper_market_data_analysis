@@ -8,19 +8,40 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1.0",
+    "gradio>=5.0,<7.0",
     "httpx>=0.27,<1.0",
+    "langchain-core>=1.0,<2.0",
+    "langchain-openai>=1.0,<2.0",
+    "openai>=2.45,<4.0",
     "pydantic-settings>=2.6,<3.0",
     "uvicorn[standard]>=0.32,<1.0",
-    "openai>=1.6,<2.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "basedpyright>=1.40.2,<1.41",
+    "black>=26.10.1,<27",
+    "isort>=9.0.2,<10",
     "pre-commit>=4.0.0,<5.0.0",
     "pytest>=8.3,<9.0",
     "ruff>=0.9.9,<0.10",
 ]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+extend-exclude = '''
+/(
+    \.venv
+  | logs
+)/
+'''
+
+[tool.isort]
+profile = "black"
+line_length = 100
+known_first_party = ["app"]
+skip = [".venv", "logs"]
 
 [tool.pytest.ini_options]
 testpaths = ["app/tests"]
