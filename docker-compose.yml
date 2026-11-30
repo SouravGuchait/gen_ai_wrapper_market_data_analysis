@@ -1,13 +1,14 @@
 # FastAPI development service. Django stays on the WSL host at port 8000.
-# Start with fpi_up. The container publishes this service on port 8002.
+# Start with fpi_up. The process listens on 8002. The host port is 8002.
 
-name: fpi
+name: market_data_analysis_ai
 
 services:
-  api:
+  agentic-ai:
     build:
       context: .
-    image: fpi-api:dev
+    image: market_data_analysis-agentic-ai:web
+    container_name: market_data_analysis-agentic-ai
     restart: unless-stopped
     command:
       - python
@@ -48,6 +49,37 @@ services:
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-}
       OPENROUTER_HTTP_REFERER: ${OPENROUTER_HTTP_REFERER:-}
       OPENROUTER_APP_TITLE: ${OPENROUTER_APP_TITLE:-}
+      PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+      INDEX_NAME: ${INDEX_NAME:-}
+      PINECONE_INDEX_NAME: ${PINECONE_INDEX_NAME:-${INDEX_NAME:-}}
+      PINECONE_HOST: ${PINECONE_HOST:-}
+      CLOUD: ${CLOUD:-}
+      PINECONE_CLOUD: ${PINECONE_CLOUD:-}
+      PINECONE_REGION: ${PINECONE_REGION:-}
+      PINECONE_NAMESPACE: ${PINECONE_NAMESPACE:-}
+      PINECONE_METRIC: ${PINECONE_METRIC:-}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-}
+      EMBEDDING_MODEL_ID: ${EMBEDDING_MODEL_ID:-}
+      SPARSE_EMBEDDING_MODEL_ID: ${SPARSE_EMBEDDING_MODEL_ID:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-0}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-32}
+      EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30}
+      RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-1200}
+      RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-150}
+      RAG_DENSE_TOP_K: ${RAG_DENSE_TOP_K:-20}
+      RAG_SPARSE_TOP_K: ${RAG_SPARSE_TOP_K:-20}
+      RAG_FINAL_TOP_K: ${RAG_FINAL_TOP_K:-8}
+      RAG_RRF_K: ${RAG_RRF_K:-60}
+      RAG_DENSE_WEIGHT: ${RAG_DENSE_WEIGHT:-1.0}
+      RAG_SPARSE_WEIGHT: ${RAG_SPARSE_WEIGHT:-1.0}
+      RAG_MINIMUM_SCORE: ${RAG_MINIMUM_SCORE:-0}
+      RAG_MAXIMUM_CONTEXT_TOKENS: ${RAG_MAXIMUM_CONTEXT_TOKENS:-3000}
+      RAG_TOKEN_ENCODING: ${RAG_TOKEN_ENCODING:-cl100k_base}
+      RAG_APPROVED_SOURCES: ${RAG_APPROVED_SOURCES:-rag_docs/ARCHITECTURE.md,rag_docs/GENAI_API_AND_FARGATE_CONTEXT.md,rag_docs/SELF_IMPROVEMENT.md,rag_docs/ANALYTICS_BUSINESS_LOGIC.md,rag_docs/VALIDATION_RULE_GUIDE.md,rag_docs/RETRIEVAL_AND_CACHE.md,rag_docs/MARKET_DATA_CONTEXT.md}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
+      LANGCHAIN_PROJECT: ${LANGCHAIN_PROJECT:-}
     ports:
       - "8002:8002"
     extra_hosts:
@@ -58,17 +90,17 @@ services:
 
   playground:
     profiles: ["playground"]
-    image: fpi-api:dev
+    image: market_data_analysis-agentic-ai:web
     restart: "no"
     command:
       - python
       - -m
       - app.playground.gradio_app
     environment:
-      GRADIO_API_BASE_URL: http://api:8002
+      GRADIO_API_BASE_URL: http://agentic-ai:8002
       GRADIO_SERVER_NAME: 0.0.0.0
       GRADIO_SERVER_PORT: "7860"
     ports:
       - "127.0.0.1:7860:7860"
     depends_on:
-      - api
+      - agentic-ai

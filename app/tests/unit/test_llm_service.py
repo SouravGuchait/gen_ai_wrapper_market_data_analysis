@@ -127,6 +127,33 @@ def test_audit_user_id_uses_auth_me_payload() -> None:
     assert audit_user_id(DjangoAuthMe.model_validate({"username": "alice"})) == "unknown"
 
 
+def test_django_auth_me_copies_nested_staff_flags() -> None:
+    user = DjangoAuthMe.model_validate(
+        {
+            "success": True,
+            "message": "Current user profile",
+            "data": {
+                "id": 3,
+                "username": "alice",
+                "email": "alice@example.com",
+                "is_staff": True,
+                "is_superuser": True,
+            },
+            "errors": None,
+        }
+    )
+    assert user.id == "3"
+    assert user.is_staff is True
+    assert user.is_superuser is True
+    assert user.data.is_staff is True
+    assert user.data.is_superuser is True
+    assert user.has_staff_access() is True
+    regular = DjangoAuthMe.model_validate(
+        {"success": True, "data": {"id": 4, "username": "alice", "email": "a@example.com"}}
+    )
+    assert regular.has_staff_access() is False
+
+
 def test_rate_limiter_expires_old_events() -> None:
     limiter = RateLimiter(1, 10)
     assert limiter.allow("21", now=1.0) is True

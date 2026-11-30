@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field, HttpUrl, SecretStr, field_validator
+from pydantic import AliasChoices, Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
     app_name: str = "Market Data AI Service"
     environment: str = "development"
@@ -61,13 +62,63 @@ class Settings(BaseSettings):
     openrouter_base_url: str = ""
     openrouter_http_referer: str = ""
     openrouter_app_title: str = ""
+    pinecone_api_key: SecretStr = SecretStr("")
+    pinecone_index_name: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "pinecone_index_name",
+            "PINECONE_INDEX_NAME",
+            "INDEX_NAME",
+        ),
+    )
+    pinecone_host: str = ""
+    pinecone_cloud: str = Field(
+        default="",
+        validation_alias=AliasChoices("pinecone_cloud", "PINECONE_CLOUD", "CLOUD"),
+    )
+    pinecone_region: str = ""
+    pinecone_namespace: str = ""
+    pinecone_metric: str = ""
+    embedding_provider: str = Field(default="", max_length=64)
+    embedding_model_id: str = ""
+    sparse_embedding_model_id: str = ""
+    embedding_dimensions: int = Field(default=0, ge=0, le=8192)
+    embedding_batch_size: int = Field(default=32, ge=1, le=96)
+    embedding_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    rag_chunk_size: int = Field(default=1200, ge=200, le=8000)
+    rag_chunk_overlap: int = Field(default=150, ge=0, le=2000)
+    rag_dense_top_k: int = Field(default=20, ge=1, le=100)
+    rag_sparse_top_k: int = Field(default=20, ge=1, le=100)
+    rag_final_top_k: int = Field(default=8, ge=1, le=50)
+    rag_rrf_k: int = Field(default=60, ge=1, le=200)
+    rag_dense_weight: float = Field(default=1.0, ge=0, le=10)
+    rag_sparse_weight: float = Field(default=1.0, ge=0, le=10)
+    rag_minimum_score: float = Field(default=0.0, ge=0, le=10)
+    rag_maximum_context_tokens: int = Field(default=3000, ge=64, le=32000)
+    rag_token_encoding: str = "cl100k_base"
+    rag_approved_sources: str = (
+        "rag_docs/ARCHITECTURE.md,rag_docs/GENAI_API_AND_FARGATE_CONTEXT.md,"
+        "rag_docs/SELF_IMPROVEMENT.md,rag_docs/ANALYTICS_BUSINESS_LOGIC.md,"
+        "rag_docs/VALIDATION_RULE_GUIDE.md,rag_docs/RETRIEVAL_AND_CACHE.md,"
+        "rag_docs/MARKET_DATA_CONTEXT.md"
+    )
 
-    @field_validator("llm_provider", mode="before")
+    @field_validator("llm_provider", "embedding_provider", mode="before")
     @classmethod
-    def normalize_llm_provider(cls, value: object) -> object:
+    def normalize_provider_name(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip().lower()
         return value
+
+    @field_validator("pinecone_index_name", mode="before")
+    @classmethod
+    def fallback_index_name(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() != "":
+            return value.strip()
+        named = os.getenv("PINECONE_INDEX_NAME", "").strip()
+        if named != "":
+            return named
+        return os.getenv("INDEX_NAME", "").strip()
 
     @classmethod
     def settings_customise_sources(

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes.chat import router as assistant_router
 from app.api.routes.health import router as health_router
 from app.api.routes.llm import router as llm_router
+from app.api.routes.rag import router as rag_router
 from app.clients.django import DjangoClient
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -15,6 +16,9 @@ from app.core.request_id import RequestIDMiddleware
 from app.llm.exceptions import LLMError
 from app.llm.http import http_error
 from app.llm.providers.openai_compatible import OpenAICompatibleProvider
+from app.retrieval.exceptions import RetrievalError
+from app.retrieval.factory import RetrievalResources
+from app.retrieval.http import retrieval_http_error
 from app.schemas.llm import LLMTestEnvelope
 
 
@@ -46,15 +50,18 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     finally:
         await client.aclose()
         await _close_llm_provider(application)
+        await _close_retrieval_resources(application)
 
 
 def create_app() -> FastAPI:
     application = FastAPI(title="Market Data AI Service", lifespan=lifespan)
     application.add_middleware(RequestIDMiddleware)
     application.add_exception_handler(LLMError, handle_llm_error)
+    application.add_exception_handler(RetrievalError, handle_retrieval_error)
     application.include_router(health_router)
     application.include_router(assistant_router, prefix="/api/v1")
     application.include_router(llm_router, prefix="/api/v1")
+    application.include_router(rag_router, prefix="/api/v1")
     return application
 
 
@@ -71,6 +78,23 @@ async def _close_llm_provider(application: FastAPI) -> None:
     llm_provider = getattr(application.state, "llm_provider", None)
     if isinstance(llm_provider, OpenAICompatibleProvider):
         await llm_provider.aclose()
+
+
+async def handle_retrieval_error(_request: Request, exc: Exception) -> JSONResponse:
+    error = RetrievalError("Retrieval request failed")
+    if isinstance(exc, RetrievalError):
+        error = exc
+    status_code, message = retrieval_http_error(error)
+    return JSONResponse(
+        status_code=status_code,
+        content={"success": False, "data": None, "errors": [message]},
+    )
+
+
+async def _close_retrieval_resources(application: FastAPI) -> None:
+    resources = getattr(application.state, "retrieval_resources", None)
+    if isinstance(resources, RetrievalResources):
+        await resources.aclose()
 
 
 app = create_app()

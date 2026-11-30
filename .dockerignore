@@ -10,3 +10,4 @@ venv
 .env
 *.md
 !README.md
+!rag_docs/*.md
