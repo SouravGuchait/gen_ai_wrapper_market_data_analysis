@@ -20,6 +20,7 @@ from app.retrieval.exceptions import RetrievalError
 from app.retrieval.factory import RetrievalResources
 from app.retrieval.http import retrieval_http_error
 from app.schemas.llm import LLMTestEnvelope
+from app.security.exceptions import BLOCKED_REASON, GuardrailBlocked
 
 
 @asynccontextmanager
@@ -57,12 +58,21 @@ def create_app() -> FastAPI:
     application = FastAPI(title="Market Data AI Service", lifespan=lifespan)
     application.add_middleware(RequestIDMiddleware)
     application.add_exception_handler(LLMError, handle_llm_error)
+    application.add_exception_handler(GuardrailBlocked, handle_guardrail_block)
     application.add_exception_handler(RetrievalError, handle_retrieval_error)
     application.include_router(health_router)
     application.include_router(assistant_router, prefix="/api/v1")
     application.include_router(llm_router, prefix="/api/v1")
     application.include_router(rag_router, prefix="/api/v1")
     return application
+
+
+async def handle_guardrail_block(_request: Request, exc: Exception) -> JSONResponse:
+    del exc
+    return JSONResponse(
+        status_code=400,
+        content={"success": False, "data": None, "errors": [BLOCKED_REASON]},
+    )
 
 
 async def handle_llm_error(_request: Request, exc: Exception) -> JSONResponse:

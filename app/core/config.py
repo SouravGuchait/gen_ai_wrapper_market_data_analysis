@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=1, ge=0, le=2)
     llm_rate_limit_requests: int = Field(default=30, ge=1, le=1000)
     llm_rate_limit_window_seconds: float = Field(default=60.0, gt=0, le=3600)
+    max_prompt_chars: int = Field(default=4000, ge=1, le=32000)
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = ""
     openrouter_http_referer: str = ""
