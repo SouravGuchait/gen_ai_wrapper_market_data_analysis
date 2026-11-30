@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TokenUsage(BaseModel):
@@ -39,6 +39,13 @@ class ProviderConfig:
 
     def __repr__(self) -> str:
         return f"ProviderConfig(provider={self.provider_name}, model={self.model_id})"
+
+
+class SelectedToolCall(BaseModel):
+    """One model-proposed tool call. Arguments are validated again before Django is called."""
+
+    name: str
+    arguments: dict[str, str | int | float | bool] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,7 @@ _PUBLIC_TITLES: dict[str, str] = {
     "rag_docs/USER_ANALYTICS_GUIDANCE.md": "Analytics setup",
     "rag_docs/RETRIEVAL_AND_CACHE.md": "Retrieval and cache",
     "rag_docs/MARKET_DATA_CONTEXT.md": "Market data platform",
+    "rag_docs/PORTFOLIO_AND_CATALOUGE_GUIDE.md": "Portfolio and catalogue",
 }
 _PUBLIC_TITLE_VALUES = frozenset(_PUBLIC_TITLES.values())
 _ANALYTICS_TOOLS = frozenset(
@@ -41,6 +42,13 @@ _ANALYTICS_TOOLS = frozenset(
         "drawdown",
         "candles",
         "overview",
+        "get_candles",
+        "get_daily_returns",
+        "get_moving_average",
+        "get_volatility_indicators",
+        "get_momentum_indicators",
+        "get_drawdown",
+        "get_analytics_overview",
     }
 )
 _RULE_OPERATORS = frozenset(

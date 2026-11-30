@@ -2,22 +2,33 @@ import pytest
 
 from app.ai.prompts.basic_chat import BASIC_CHAT
 from app.prompts.ai_assistant import AI_ASSISTANT
+from app.prompts.analytics import ANALYTICS_EXPLAIN, ANALYTICS_TOOLS
 from app.prompts.intent_classifier import INTENT_CLASSIFIER
 from app.prompts.rag import GROUNDED_RAG
 from app.prompts.registry import UNTRUSTED_USER_TEXT, render_prompt
 from app.prompts.rule_interpreter import RULE_INTERPRETER
 
-_PROMPTS = (BASIC_CHAT, RULE_INTERPRETER, INTENT_CLASSIFIER, AI_ASSISTANT, GROUNDED_RAG)
+_PROMPTS = (
+    BASIC_CHAT,
+    RULE_INTERPRETER,
+    INTENT_CLASSIFIER,
+    AI_ASSISTANT,
+    GROUNDED_RAG,
+    ANALYTICS_TOOLS,
+    ANALYTICS_EXPLAIN,
+)
 
 
 def test_prompt_registry_tracks_versions_and_security_rules() -> None:
     versions = [prompt.version for prompt in _PROMPTS]
     assert versions == [
-        "basic_chat_v1",
+        "basic_chat_v2",
         "rule_interpreter_v1",
         "intent_classifier_v1",
         "ai_assistant_v1",
         "grounded_rag_v3",
+        "analytics_tools_v6",
+        "analytics_explain_v5",
     ]
     for prompt in _PROMPTS:
         assert prompt.name != ""

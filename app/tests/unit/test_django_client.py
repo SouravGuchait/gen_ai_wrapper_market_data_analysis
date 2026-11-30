@@ -1,3 +1,5 @@
+import gzip
+
 import httpx
 import pytest
 from anyio.from_thread import start_blocking_portal
@@ -95,6 +97,30 @@ def test_client_maps_timeout_and_enforces_response_limit() -> None:
         try:
             with pytest.raises(DjangoAPIError, match="size limit"):
                 _ = await client.request("GET", "resource")
+        finally:
+            await client.aclose()
+
+    with start_blocking_portal() as portal:
+        portal.call(exercise)
+
+
+def test_client_returns_gzip_body_already_decoded() -> None:
+    payload = b'{"success":true,"data":{"results":[{"value":null}]}}'
+
+    async def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json", "content-encoding": "gzip"},
+            stream=httpx.ByteStream(gzip.compress(payload)),
+        )
+
+    async def exercise() -> None:
+        client = DjangoClient("http://django.test/", transport=httpx.MockTransport(handler))
+        try:
+            response = await client.read("api/v1/analytics/sma/")
+            assert response.status_code == 200
+            assert response.content == payload
+            assert response.json()["data"]["results"][0]["value"] is None
         finally:
             await client.aclose()
 

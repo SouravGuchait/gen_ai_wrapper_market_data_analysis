@@ -148,6 +148,9 @@ def test_chat_rejects_missing_token_without_calling_django() -> None:
 @pytest.mark.parametrize(
     ("django_response", "expected_status"),
     [
+        (httpx.Response(400), 502),
+        (httpx.Response(404), 502),
+        (httpx.Response(429), 503),
         (httpx.Response(503), 503),
         (httpx.Response(200, text="not-json"), 502),
         (httpx.Response(200, json=["unexpected", "array"]), 502),

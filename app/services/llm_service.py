@@ -10,7 +10,7 @@ from app.schemas.django_user import DjangoAuthMe
 logger = logging.getLogger(__name__)
 
 
-async def run_llm_test(
+async def run_llm(
     provider: LLMProvider,
     limiter: RateLimiter,
     request: LLMRequest,

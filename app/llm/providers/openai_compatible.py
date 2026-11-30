@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from http import HTTPStatus
 
 from langchain_core.exceptions import OutputParserException
@@ -27,7 +27,13 @@ from app.llm.exceptions import (
     TransientLLMError,
     UnexpectedProviderError,
 )
-from app.llm.schemas import GenerationConfig, LLMResponse, ProviderConfig, TokenUsage
+from app.llm.schemas import (
+    GenerationConfig,
+    LLMResponse,
+    ProviderConfig,
+    SelectedToolCall,
+    TokenUsage,
+)
 
 Sleeper = Callable[[float], Awaitable[None]]
 _BACKOFF_BASE_SECONDS = 0.25
@@ -123,6 +129,27 @@ class OpenAICompatibleProvider:
         )
         return parsed
 
+    async def complete_with_tools(
+        self,
+        *,
+        system_message: str,
+        user_message: str,
+        config: GenerationConfig,
+        tools: Sequence[type[BaseModel]],
+    ) -> list[SelectedToolCall]:
+        """Ask the model which approved tools to call. This does not execute them."""
+        messages = _messages(system_message, user_message)
+        started = asyncio.get_running_loop().time()
+        message = await self._call_with_retry(lambda: self._invoke_tools(messages, config, tools))
+        logger.info(
+            "llm_tools provider=%s model=%s duration_ms=%d tool_calls=%d",
+            self.provider_name,
+            self.model_id,
+            int((asyncio.get_running_loop().time() - started) * 1000),
+            len(message.tool_calls),
+        )
+        return _selected_calls(message)
+
     async def aclose(self) -> None:
         await self._model.root_async_client.close()
 
@@ -168,6 +195,25 @@ class OpenAICompatibleProvider:
         except Exception as exc:
             raise _provider_error(exc) from None
         return _parse_structured(schema, payload)
+
+    async def _invoke_tools(
+        self,
+        messages: list[BaseMessage],
+        config: GenerationConfig,
+        tools: Sequence[type[BaseModel]],
+    ) -> AIMessage:
+        bound = self._model.bind_tools(list(tools))
+        try:
+            result = await bound.ainvoke(
+                messages,
+                temperature=config.temperature,
+                max_tokens=config.max_output_tokens,
+            )
+        except Exception as exc:
+            raise _provider_error(exc) from None
+        if not isinstance(result, AIMessage):
+            raise InvalidProviderResponse("LLM provider returned an invalid response")
+        return result
 
 
 def _messages(system_message: str, user_message: str) -> list[BaseMessage]:
@@ -219,6 +265,36 @@ def _parse_structured[T: BaseModel](schema: type[T], payload: object) -> tuple[T
         return schema.model_validate(structured.parsed), structured.raw
     except ValidationError:
         raise InvalidStructuredOutput("LLM provider returned invalid structured output") from None
+
+
+def _selected_calls(message: AIMessage) -> list[SelectedToolCall]:
+    selected: list[SelectedToolCall] = []
+    for call in message.tool_calls:
+        selected.append(
+            SelectedToolCall(name=str(call["name"]), arguments=_scalar_args(call["args"]))
+        )
+    return selected
+
+
+def _scalar_args(value: object) -> dict[str, str | int | float | bool]:
+    if not isinstance(value, dict):
+        raise InvalidProviderResponse("LLM provider returned an invalid response")
+    parsed: dict[str, str | int | float | bool] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            raise InvalidProviderResponse("LLM provider returned an invalid response")
+        parsed[key] = _scalar(item)
+    return parsed
+
+
+def _scalar(item: object) -> str | int | float | bool:
+    if isinstance(item, bool | str):
+        return item
+    if isinstance(item, int):
+        return item
+    if isinstance(item, float):
+        return item
+    raise InvalidProviderResponse("LLM provider returned an invalid response")
 
 
 def _response(provider: str, model: str, message: AIMessage, elapsed: float) -> LLMResponse:
