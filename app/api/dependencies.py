@@ -1,6 +1,8 @@
 import logging
+from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
 from app.clients.django import DjangoAPIError, DjangoClient
@@ -10,6 +12,8 @@ from app.llm.exceptions import LLMError
 from app.llm.factory import create_llm_provider
 from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.llm.rate_limit import RateLimiter
+from app.retrieval.exceptions import RetrievalError
+from app.retrieval.factory import RetrievalResources, create_retrieval_resources
 from app.schemas.django_user import DjangoAuthMe
 
 logger = logging.getLogger(__name__)
@@ -98,3 +102,47 @@ def get_llm_rate_limiter(request: Request) -> RateLimiter:
     )
     request.app.state.llm_rate_limiter = limiter
     return limiter
+
+
+async def get_retrieval_resources(request: Request) -> RetrievalResources:
+    current = getattr(request.app.state, "retrieval_resources", None)
+    if isinstance(current, RetrievalResources):
+        return current
+    try:
+        resources = create_retrieval_resources(get_settings())
+    except RetrievalError:
+        logger.info(
+            "rag_rejected request_id=%s",
+            read_request_id(request),
+        )
+        raise
+    request.app.state.retrieval_resources = resources
+    return resources
+
+
+def require_django_staff(
+    user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
+) -> DjangoAuthMe:
+    if user.has_staff_access():
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Administrator role required",
+    )
+
+
+@dataclass
+class RagQueryBundle:
+    user: DjangoAuthMe
+    resources: RetrievalResources
+    provider: OpenAICompatibleProvider
+    limiter: RateLimiter
+
+
+def get_rag_query_bundle(
+    user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
+    resources: Annotated[RetrievalResources, Depends(get_retrieval_resources)],
+    provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
+    limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
+) -> RagQueryBundle:
+    return RagQueryBundle(user=user, resources=resources, provider=provider, limiter=limiter)
