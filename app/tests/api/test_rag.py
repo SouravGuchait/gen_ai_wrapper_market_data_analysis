@@ -54,6 +54,7 @@ def _clear_state() -> None:
 
 def _embedded(
     embedder: FakeEmbedder,
+    *,
     document_id: str,
     source_path: str,
     content: str,
@@ -88,19 +89,19 @@ def _stack() -> RetrievalResources:
             [
                 _embedded(
                     embedder,
-                    "analytics-business-logic",
-                    "rag_docs/ANALYTICS_BUSINESS_LOGIC.md",
-                    "Simple return is the fractional change from the previous close.",
-                    "approved",
-                    "Daily returns",
+                    document_id="analytics-business-logic",
+                    source_path="rag_docs/ANALYTICS_BUSINESS_LOGIC.md",
+                    content="Simple return is the fractional change from the previous close.",
+                    access_scope="approved",
+                    section="Daily returns",
                 ),
                 _embedded(
                     embedder,
-                    "architecture",
-                    "rag_docs/ARCHITECTURE.md",
-                    "FastAPI owns retrieval orchestration.",
-                    "staff",
-                    "FastAPI owns",
+                    document_id="architecture",
+                    source_path="rag_docs/ARCHITECTURE.md",
+                    content="FastAPI owns retrieval orchestration.",
+                    access_scope="staff",
+                    section="FastAPI owns",
                 ),
             ]
         )
