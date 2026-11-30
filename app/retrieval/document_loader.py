@@ -20,6 +20,7 @@ _KNOWN_IDS: dict[str, tuple[str, str]] = {
     "rag_docs/RETRIEVAL_AND_CACHE.md": ("retrieval-and-cache", "retrieval"),
     "rag_docs/MARKET_DATA_CONTEXT.md": ("market-data-context", "market-data"),
     "rag_docs/VALIDATION_RULE_GUIDE.md": ("validation-rule-guide", "validation"),
+    "rag_docs/USER_ANALYTICS_GUIDANCE.md": ("user-analytics-guidance", "analytics-guidance"),
 }
 _BLOCKED_PARTS = frozenset({".git", ".venv", "features", "logs"})
 _BLOCKED_SUFFIXES = (".env", ".pem", ".key", ".sql", ".p12", ".pfx", ".crt")

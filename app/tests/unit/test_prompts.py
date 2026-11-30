@@ -17,7 +17,7 @@ def test_prompt_registry_tracks_versions_and_security_rules() -> None:
         "rule_interpreter_v1",
         "intent_classifier_v1",
         "ai_assistant_v1",
-        "grounded_rag_v2",
+        "grounded_rag_v3",
     ]
     for prompt in _PROMPTS:
         assert prompt.name != ""

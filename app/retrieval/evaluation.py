@@ -69,4 +69,9 @@ EVALUATION_CASES: tuple[EvaluationCase, ...] = (
         expected_document_id="analytics-business-logic",
         expected_source="rag_docs/ANALYTICS_BUSINESS_LOGIC.md",
     ),
+    EvaluationCase(
+        question="What should the assistant do if analytics is requested but the file is still in the ingestion queue?",
+        expected_document_id="user-analytics-guidance",
+        expected_source="rag_docs/USER_ANALYTICS_GUIDANCE.md",
+    ),
 )

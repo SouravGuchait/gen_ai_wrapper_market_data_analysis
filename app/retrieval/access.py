@@ -4,6 +4,7 @@ PUBLIC_SOURCES = frozenset(
     {
         "rag_docs/VALIDATION_RULE_GUIDE.md",
         "rag_docs/ANALYTICS_BUSINESS_LOGIC.md",
+        "rag_docs/USER_ANALYTICS_GUIDANCE.md",
     }
 )
 

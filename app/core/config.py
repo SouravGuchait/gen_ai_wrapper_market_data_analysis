@@ -99,8 +99,8 @@ class Settings(BaseSettings):
     rag_approved_sources: str = (
         "rag_docs/ARCHITECTURE.md,rag_docs/GENAI_API_AND_FARGATE_CONTEXT.md,"
         "rag_docs/SELF_IMPROVEMENT.md,rag_docs/ANALYTICS_BUSINESS_LOGIC.md,"
-        "rag_docs/VALIDATION_RULE_GUIDE.md,rag_docs/RETRIEVAL_AND_CACHE.md,"
-        "rag_docs/MARKET_DATA_CONTEXT.md"
+        "rag_docs/VALIDATION_RULE_GUIDE.md,rag_docs/USER_ANALYTICS_GUIDANCE.md,"
+        "rag_docs/RETRIEVAL_AND_CACHE.md,rag_docs/MARKET_DATA_CONTEXT.md"
     )
 
     @field_validator("llm_provider", "embedding_provider", mode="before")

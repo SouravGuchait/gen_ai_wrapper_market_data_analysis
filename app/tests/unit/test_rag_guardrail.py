@@ -31,6 +31,7 @@ def test_public_source_hides_repository_paths() -> None:
     assert guardrail.public_source("rag_docs/MARKET_DATA_CONTEXT.md") == "Market data platform"
     assert guardrail.public_source("rag_docs/ANALYTICS_BUSINESS_LOGIC.md") == "Analytics guide"
     assert guardrail.public_source("rag_docs/VALIDATION_RULE_GUIDE.md") == "Validation rules"
+    assert guardrail.public_source("rag_docs/USER_ANALYTICS_GUIDANCE.md") == "Analytics setup"
     assert guardrail.public_source("docs/DJANGO_BACKEND_CONTEXT.md") == "Approved documentation"
     assert guardrail.public_source("docs/CODING_STANDARDS.md") == "Approved documentation"
     assert guardrail.public_source("app/retrieval/evaluation.py") == "Approved documentation"

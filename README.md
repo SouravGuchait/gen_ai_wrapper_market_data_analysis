@@ -107,10 +107,14 @@ CLI, not part of chat. Authenticated endpoints:
   Bearer user. Login success is not enough.
 
 Clients cannot send `access_scope`. Regular users retrieve only the public
-guides `rag_docs/VALIDATION_RULE_GUIDE.md` and
-`rag_docs/ANALYTICS_BUSINESS_LOGIC.md`. Staff and superusers also retrieve
+guides `rag_docs/VALIDATION_RULE_GUIDE.md`,
+`rag_docs/ANALYTICS_BUSINESS_LOGIC.md`, and
+`rag_docs/USER_ANALYTICS_GUIDANCE.md`. Staff and superusers also retrieve
 the remaining ingested `rag_docs/` files. The LLM sees packed chunks, not
-whole documents. Retrieved text is wrapped as untrusted data. Live financial
+whole documents. Analytics questions stop until import status is known: guide
+file ingestion if nothing is imported, tell the user to run the analytics APIs
+if the file is ready, and say the job is still queued instead of inventing
+numbers. Retrieved text is wrapped as untrusted data. Live financial
 records stay in Django APIs, not Pinecone. RAG hides repository paths and
 redacts credentials; questions asking for source code or secrets return HTTP
 400. Evaluation still scores internal ingest paths, but the HTTP payload uses

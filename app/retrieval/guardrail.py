@@ -16,6 +16,7 @@ _PUBLIC_TITLES: dict[str, str] = {
     "rag_docs/SELF_IMPROVEMENT.md": "Engineering notes",
     "rag_docs/ANALYTICS_BUSINESS_LOGIC.md": "Analytics guide",
     "rag_docs/VALIDATION_RULE_GUIDE.md": "Validation rules",
+    "rag_docs/USER_ANALYTICS_GUIDANCE.md": "Analytics setup",
     "rag_docs/RETRIEVAL_AND_CACHE.md": "Retrieval and cache",
     "rag_docs/MARKET_DATA_CONTEXT.md": "Market data platform",
 }

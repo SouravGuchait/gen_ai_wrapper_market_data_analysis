@@ -78,6 +78,13 @@ def test_evaluation_questions_retrieve_expected_sources() -> None:
                     "Daily returns use imported daily bars. Trade candles are not used for returns.",
                     "approved",
                 ),
+                _chunk(
+                    "user-analytics-guidance",
+                    "rag_docs/USER_ANALYTICS_GUIDANCE.md",
+                    "If analytics is requested but the file is still in the ingestion queue, "
+                    "say it is still processing and do not invent numbers.",
+                    "approved",
+                ),
             ]
         )
     )
