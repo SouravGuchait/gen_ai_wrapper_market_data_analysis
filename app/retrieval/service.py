@@ -13,6 +13,7 @@ from app.prompts.registry import render_prompt
 from app.retrieval.guardrail import RagDisclosureGuardrail
 from app.retrieval.retrieval import HybridRetriever
 from app.retrieval.schemas import RagAnswer, RetrievalRequest, RetrievedChunk
+from app.security.context_guard import ContextGuardrail
 from app.services.llm_service import run_llm_test
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ class RagAnswerService:
 
     @traceable(name="rag_grounded_answer", run_type="chain")
     async def answer(self, request: RetrievalRequest) -> RagAnswer:
-        self._guardrail.inspect_query(request.query)
+        self._guardrail.inspect_query(request.query, request.request_id, request.user_id)
         chunks = await self._retriever.retrieve(request)
         packed = pack_chunks(chunks, self._encoding, self._config.maximum_context_tokens)
         selected = list(self._guardrail.sanitize_chunks(packed))
@@ -83,8 +84,13 @@ class RagAnswerService:
             usage.input_tokens,
             usage.output_tokens,
         )
+        safe_text = self._guardrail.screen_model_output(
+            result.text,
+            request.request_id,
+            request.user_id,
+        )
         return RagAnswer(
-            text=self._guardrail.sanitize_text(result.text),
+            text=safe_text,
             sources=sources,
             chunks=tuple(selected),
             provider=result.provider,
@@ -112,7 +118,11 @@ def pack_chunks(
 
 
 def format_context(chunks: Sequence[RetrievedChunk]) -> str:
-    blocks = [f"source={chunk.source} section={chunk.section}\n{chunk.content}" for chunk in chunks]
+    guard = ContextGuardrail()
+    blocks = [
+        f"source={chunk.source} section={chunk.section}\n{guard.sandbox(chunk.content).text}"
+        for chunk in chunks
+    ]
     return "\n\n".join(blocks)
 
 

@@ -5,7 +5,7 @@ from app.retrieval.exceptions import DisclosureBlocked
 from app.retrieval.guardrail import RagDisclosureGuardrail
 from app.retrieval.http import retrieval_http_error
 from app.retrieval.schemas import ChunkMetadata, RetrievedChunk
-from app.retrieval.secret_scan import contains_secrets, redact_secrets
+from app.security.secret_scan import contains_secrets, redact_secrets
 
 
 def test_evaluation_questions_are_not_disclosure_probes() -> None:

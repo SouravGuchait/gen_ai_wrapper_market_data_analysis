@@ -91,7 +91,7 @@ The host port is `127.0.0.1:7860`. Set `GRADIO_API_BASE_URL` before running
 token into the playground. Do not put a provider key there.
 
 The standard suite mocks LangChain, Django, Pinecone, and embeddings. It does
-not call xAI, OpenRouter, Gradio, or Pinecone. The latest local run passed 142
+not call xAI, OpenRouter, Gradio, or Pinecone. The latest local run passed 159
 tests.
 
 ## Pinecone RAG knowledge base
@@ -136,6 +136,21 @@ _fpi_compose exec agentic-ai python -m app.retrieval.create_index
 _fpi_compose exec agentic-ai python -m app.retrieval.ingest
 python -m app.retrieval.ingest delete --document-id architecture
 ```
+
+## Security guardrails
+
+Chat, `POST /api/v1/llm/test`, and RAG share `GuardrailPipeline` in
+`app/security/`. It runs before a provider call. Prompt injection, source-code
+requests, security probes, secret or command requests, and text longer than
+`MAX_PROMPT_CHARS` (default 4000) return HTTP 400 and do not call the model.
+Chat and the LLM test endpoint say `Request blocked by security policy.` RAG
+input blocks keep the existing disclosure sentence. Retrieved chunks and rule
+text are wrapped in `<untrusted_reference_data>`. Model output is redacted for
+secrets, connection strings, AWS resource ids, stack traces, and repository
+paths. Logs record `request_id`, the Django user id from
+`GET /api/v1/auth/me/`, and `threat_category`. They do not record the message.
+When a LangSmith run is active, its metadata records `guardrail_status` and
+`threat_category` only.
 
 ## Run locally
 
@@ -188,7 +203,7 @@ the caller does not provide one. Containers write rotating application logs to
 
 `~/.config/env_vars/dev-ai.env` configures `DJANGO_API_BASE_URL`,
 `DJANGO_TIMEOUT_SECONDS`, `DJANGO_MAX_RESPONSE_BYTES`, `ENVIRONMENT`,
-`LOG_LEVEL`, and the LLM provider variables for this machine.
+`LOG_LEVEL`, `MAX_PROMPT_CHARS`, and the LLM provider variables for this machine.
 `.env.example` is only a placeholder reference.
 The Django client boundary is asynchronous and enforces a timeout,
 response-size limit, and safe transport errors. Analytics calls are not

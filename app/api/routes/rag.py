@@ -49,7 +49,7 @@ async def retrieve_chunks(
     user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
     resources: Annotated[RetrievalResources, Depends(get_retrieval_resources)],
 ) -> RagRetrieveEnvelope:
-    _GUARDRAIL.inspect_query(payload.message)
+    _GUARDRAIL.inspect_query(payload.message, read_request_id(request), audit_user_id(user))
     chunks = _GUARDRAIL.sanitize_chunks(
         await resources.retriever.retrieve(_retrieval_request(payload, request, user))
     )

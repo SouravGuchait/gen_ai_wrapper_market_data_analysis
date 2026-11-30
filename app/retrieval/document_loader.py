@@ -5,7 +5,7 @@ from pathlib import Path
 from app.retrieval.access import PUBLIC_SCOPE, PUBLIC_SOURCES, STAFF_SCOPE
 from app.retrieval.exceptions import SensitiveContentError, SourceNotApproved
 from app.retrieval.schemas import LoadedDocument
-from app.retrieval.secret_scan import contains_secrets
+from app.security.secret_scan import contains_secrets
 
 _SOURCE_TYPE = "markdown"
 _MAX_DOCUMENT_BYTES = 1_048_576
