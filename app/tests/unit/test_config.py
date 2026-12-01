@@ -64,6 +64,16 @@ def test_pinecone_index_name_accepts_index_name_alias() -> None:
     assert settings.pinecone_cloud == "AWS"
 
 
+def test_rules_index_name_defaults_and_stays_separate_from_knowledge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PINECONE_RULES_INDEX_NAME", raising=False)
+    monkeypatch.setattr("app.core.config._env_file", lambda: None)
+    settings = Settings.model_validate({"PINECONE_INDEX_NAME": "market-data-knowledge"})
+    assert settings.pinecone_rules_index_name == "market-data-approved-rules"
+    assert settings.pinecone_index_name == "market-data-knowledge"
+
+
 def test_blank_pinecone_index_name_falls_back_to_index_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

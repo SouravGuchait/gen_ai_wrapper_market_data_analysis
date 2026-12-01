@@ -72,6 +72,7 @@ class Settings(BaseSettings):
             "INDEX_NAME",
         ),
     )
+    pinecone_rules_index_name: str = "market-data-approved-rules"
     pinecone_host: str = ""
     pinecone_cloud: str = Field(
         default="",
@@ -111,6 +112,13 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip().lower()
         return value
+
+    @field_validator("pinecone_rules_index_name", mode="before")
+    @classmethod
+    def default_rules_index_name(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() != "":
+            return value.strip()
+        return "market-data-approved-rules"
 
     @field_validator("pinecone_index_name", mode="before")
     @classmethod

@@ -10,6 +10,7 @@ from app.api.routes.analytics import router as analytics_router
 from app.api.routes.chat import router as assistant_router
 from app.api.routes.health import router as health_router
 from app.api.routes.rag import router as rag_router
+from app.api.routes.rules import router as rules_router
 from app.clients.django import DjangoClient
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -20,6 +21,9 @@ from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.retrieval.exceptions import RetrievalError
 from app.retrieval.factory import RetrievalResources
 from app.retrieval.http import retrieval_http_error
+from app.rules.exceptions import RuleError
+from app.rules.factory import RuleRuntimeCache
+from app.rules.http import rule_http_error
 from app.security.exceptions import BLOCKED_REASON, GuardrailBlocked
 from app.tools.errors import AnalyticsUpstreamError
 
@@ -53,6 +57,7 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         await client.aclose()
         await _close_llm_provider(application)
         await _close_retrieval_resources(application)
+        await _close_rule_resources(application)
 
 
 def create_app() -> FastAPI:
@@ -61,11 +66,13 @@ def create_app() -> FastAPI:
     application.add_exception_handler(LLMError, handle_llm_error)
     application.add_exception_handler(GuardrailBlocked, handle_guardrail_block)
     application.add_exception_handler(RetrievalError, handle_retrieval_error)
+    application.add_exception_handler(RuleError, handle_rule_error)
     application.add_exception_handler(AnalyticsUpstreamError, handle_analytics_upstream)
     application.include_router(health_router)
     application.include_router(assistant_router, prefix="/api/v1")
     application.include_router(analytics_router, prefix="/api/v1")
     application.include_router(rag_router, prefix="/api/v1")
+    application.include_router(rules_router, prefix="/api/v1")
     return application
 
 
@@ -107,6 +114,21 @@ async def _close_llm_provider(application: FastAPI) -> None:
         await llm_provider.aclose()
 
 
+async def handle_rule_error(_request: Request, exc: Exception) -> JSONResponse:
+    error = RuleError("Approved rule sync failed")
+    if isinstance(exc, RuleError):
+        error = exc
+    status_code, message = rule_http_error(error)
+    headers: dict[str, str] = {}
+    if status_code == HTTPStatus.UNAUTHORIZED:
+        headers["WWW-Authenticate"] = "Bearer"
+    return JSONResponse(
+        status_code=status_code,
+        content={"success": False, "data": None, "errors": [message]},
+        headers=headers,
+    )
+
+
 async def handle_retrieval_error(_request: Request, exc: Exception) -> JSONResponse:
     error = RetrievalError("Retrieval request failed")
     if isinstance(exc, RetrievalError):
@@ -116,6 +138,12 @@ async def handle_retrieval_error(_request: Request, exc: Exception) -> JSONRespo
         status_code=status_code,
         content={"success": False, "data": None, "errors": [message]},
     )
+
+
+async def _close_rule_resources(application: FastAPI) -> None:
+    cache = getattr(application.state, "rule_runtime_cache", None)
+    if isinstance(cache, RuleRuntimeCache):
+        await cache.aclose()
 
 
 async def _close_retrieval_resources(application: FastAPI) -> None:

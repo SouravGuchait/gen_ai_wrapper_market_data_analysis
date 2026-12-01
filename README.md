@@ -166,6 +166,30 @@ _fpi_compose exec agentic-ai python -m app.retrieval.ingest
 python -m app.retrieval.ingest delete --document-id architecture
 ```
 
+## Approved validation rules
+
+Approved Django validation rules are stored in a separate Pinecone index,
+`PINECONE_RULES_INDEX_NAME` (default `market-data-approved-rules`). The index
+is dense, cosine, and uses `EMBEDDING_DIMENSIONS`. It does not share vectors
+with `market-data-knowledge`.
+
+`POST /api/v1/rules/{configuration_id}/context/` checks the caller with
+`GET /api/v1/auth/me/`, reads `GET /api/v1/rules/{configuration_id}/`, and
+upserts `rule:{user_id}:{configuration_id}` when the current version is
+`approved` and `compiled_config` is non-empty. Drafts, rejected versions, and
+empty configs return `"status": "skipped"` and do not write. Calling the
+endpoint again after a newer approval overwrites that vector. The same sync
+service is used by:
+
+```bash
+python -m app.rules.sync create-index
+DJANGO_ACCESS_TOKEN='<django access token>' python -m app.rules.sync upsert --configuration-id <uuid>
+```
+
+Do not put that access token in `dev-ai.env`. `RuleContextSearchService.search_similar_approved_rules`
+filters by the caller `user_id` and `asset_type`. The standard suite mocks
+Django, embeddings, and Pinecone.
+
 ## Security guardrails
 
 Chat, analytics, and RAG share `GuardrailPipeline` in
