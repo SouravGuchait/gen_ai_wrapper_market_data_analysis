@@ -1,13 +1,14 @@
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from http import HTTPStatus
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.api.routes.analytics import router as analytics_router
 from app.api.routes.chat import router as assistant_router
 from app.api.routes.health import router as health_router
-from app.api.routes.llm import router as llm_router
 from app.api.routes.rag import router as rag_router
 from app.clients.django import DjangoClient
 from app.core.config import get_settings
@@ -19,8 +20,8 @@ from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.retrieval.exceptions import RetrievalError
 from app.retrieval.factory import RetrievalResources
 from app.retrieval.http import retrieval_http_error
-from app.schemas.llm import LLMTestEnvelope
 from app.security.exceptions import BLOCKED_REASON, GuardrailBlocked
+from app.tools.errors import AnalyticsUpstreamError
 
 
 @asynccontextmanager
@@ -60,18 +61,32 @@ def create_app() -> FastAPI:
     application.add_exception_handler(LLMError, handle_llm_error)
     application.add_exception_handler(GuardrailBlocked, handle_guardrail_block)
     application.add_exception_handler(RetrievalError, handle_retrieval_error)
+    application.add_exception_handler(AnalyticsUpstreamError, handle_analytics_upstream)
     application.include_router(health_router)
     application.include_router(assistant_router, prefix="/api/v1")
-    application.include_router(llm_router, prefix="/api/v1")
+    application.include_router(analytics_router, prefix="/api/v1")
     application.include_router(rag_router, prefix="/api/v1")
     return application
 
 
-async def handle_guardrail_block(_request: Request, exc: Exception) -> JSONResponse:
-    del exc
+async def handle_guardrail_block(_request: Request, _exc: Exception) -> JSONResponse:
     return JSONResponse(
         status_code=400,
         content={"success": False, "data": None, "errors": [BLOCKED_REASON]},
+    )
+
+
+async def handle_analytics_upstream(_request: Request, exc: Exception) -> JSONResponse:
+    error = AnalyticsUpstreamError(HTTPStatus.BAD_GATEWAY, "Analytics request failed")
+    if isinstance(exc, AnalyticsUpstreamError):
+        error = exc
+    headers: dict[str, str] = {}
+    if error.status_code == HTTPStatus.UNAUTHORIZED:
+        headers["WWW-Authenticate"] = "Bearer"
+    return JSONResponse(
+        status_code=error.status_code,
+        content={"success": False, "data": None, "errors": [error.message]},
+        headers=headers,
     )
 
 
@@ -80,8 +95,10 @@ async def handle_llm_error(_request: Request, exc: Exception) -> JSONResponse:
     if isinstance(exc, LLMError):
         error = exc
     status_code, message = http_error(error)
-    body = LLMTestEnvelope(success=False, errors=[message])
-    return JSONResponse(status_code=status_code, content=body.model_dump())
+    return JSONResponse(
+        status_code=status_code,
+        content={"success": False, "data": None, "errors": [message]},
+    )
 
 
 async def _close_llm_provider(application: FastAPI) -> None:

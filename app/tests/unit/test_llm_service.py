@@ -8,7 +8,7 @@ from app.llm.exceptions import LocalRateLimitError, ProviderTimeoutError
 from app.llm.rate_limit import RateLimiter
 from app.llm.schemas import GenerationConfig, LLMRequest, LLMResponse, TokenUsage
 from app.schemas.django_user import DjangoAuthMe
-from app.services.llm_service import audit_user_id, run_llm_test
+from app.services.llm_service import audit_user_id, run_llm
 
 _PROMPT = "secret prompt text that must stay out of logs"
 
@@ -82,7 +82,7 @@ def test_service_logs_success_without_the_prompt_or_secret(
         result=_result(TokenUsage(input_tokens=20, output_tokens=50, total_tokens=70))
     )
     with caplog.at_level(logging.INFO):
-        result = asyncio.run(run_llm_test(provider, RateLimiter(2, 60), _request()))
+        result = asyncio.run(run_llm(provider, RateLimiter(2, 60), _request()))
 
     assert result.text == "A moving average smooths prices."
     assert provider.user_message == _PROMPT
@@ -98,7 +98,7 @@ def test_service_logs_success_without_the_prompt_or_secret(
 def test_service_logs_absent_usage_and_failure_type(caplog: pytest.LogCaptureFixture) -> None:
     provider = _Provider(error=ProviderTimeoutError(f"timed out leaking {_PROMPT}"))
     with caplog.at_level(logging.INFO), pytest.raises(ProviderTimeoutError):
-        asyncio.run(run_llm_test(provider, RateLimiter(2, 60), _request()))
+        asyncio.run(run_llm(provider, RateLimiter(2, 60), _request()))
 
     assert _PROMPT not in caplog.text
     assert "error=ProviderTimeoutError" in caplog.text
@@ -111,9 +111,9 @@ def test_service_throttles_before_calling_the_provider(caplog: pytest.LogCapture
     )
     limiter = RateLimiter(1, 60)
     with caplog.at_level(logging.INFO):
-        asyncio.run(run_llm_test(provider, limiter, _request()))
+        asyncio.run(run_llm(provider, limiter, _request()))
         with pytest.raises(LocalRateLimitError):
-            asyncio.run(run_llm_test(provider, limiter, _request()))
+            asyncio.run(run_llm(provider, limiter, _request()))
 
     assert provider.user_message == _PROMPT
     assert "llm_throttled" in caplog.text

@@ -53,6 +53,7 @@ def test_rag_approved_sources_is_a_comma_separated_string(
     assert "rag_docs/MARKET_DATA_CONTEXT.md" in sources
     assert "rag_docs/VALIDATION_RULE_GUIDE.md" in sources
     assert "rag_docs/USER_ANALYTICS_GUIDANCE.md" in sources
+    assert "rag_docs/PORTFOLIO_AND_CATALOUGE_GUIDE.md" in sources
     assert "docs/CODING_STANDARDS.md" not in sources
     assert "docs/DJANGO_BACKEND_CONTEXT.md" not in sources
 

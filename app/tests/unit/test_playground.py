@@ -3,7 +3,12 @@ from pathlib import Path
 
 import httpx
 
-from app.playground.gradio_app import build_interface, post_chat
+from app.playground.gradio_app import (
+    build_interface,
+    message_uses_analytics,
+    post_analytics,
+    post_chat,
+)
 
 
 def test_playground_posts_only_to_the_chat_endpoint() -> None:
@@ -78,6 +83,74 @@ def test_playground_shows_a_safe_api_error() -> None:
         assert "access-token" not in reply.error
 
     asyncio.run(call())
+
+
+def test_playground_posts_analytics_questions_to_the_analytics_endpoint() -> None:
+    seen: dict[str, str] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers["authorization"]
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {
+                    "conversation_id": "",
+                    "answer": "The latest 20-day SMA is taken from Django.",
+                    "intent": "analytics",
+                    "data": {
+                        "metric": "sma",
+                        "instrument_symbol": "AAPL",
+                        "timeframe": "1d",
+                        "window": 20,
+                        "results": [{"sma": None}, {"sma": 191.25}],
+                    },
+                    "sources": [{"type": "django_api", "name": "GET /api/v1/analytics/sma/"}],
+                    "status": "completed",
+                },
+                "errors": None,
+            },
+        )
+
+    async def call() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            reply = await post_analytics(
+                "http://api.test/",
+                "access-token",
+                "What is AAPL's last 20-day SMA?",
+                client,
+            )
+        assert reply.error == ""
+        assert "Django" in reply.text
+        assert "intent=analytics" in reply.detail
+        assert "GET /api/v1/analytics/sma/" in reply.detail
+        assert "access-token" not in reply.text
+
+    asyncio.run(call())
+    assert seen["path"] == "/api/v1/assistant/analytics/"
+    assert seen["authorization"] == "Bearer access-token"
+
+
+def test_rejected_token_is_shown() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"detail": "Invalid or expired access token"})
+
+    async def call() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            reply = await post_analytics("http://api.test/", "expired-token", "SMA", client)
+        assert reply.error == "Invalid or expired access token"
+        assert "expired-token" not in reply.error
+
+    asyncio.run(call())
+
+
+def test_figure_questions_use_the_analytics_endpoint() -> None:
+    assert message_uses_analytics("ACME last 20 days return and sma")
+    assert message_uses_analytics("daily returns of sma")
+    assert message_uses_analytics("what's the sma of core book in 2029 to 2030")
+    assert not message_uses_analytics("What is a portfolio?")
+    assert not message_uses_analytics("what is atr rsi bollinger stochastic")
 
 
 def test_playground_interface_builds_without_launching() -> None:

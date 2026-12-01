@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 import tiktoken
 from langsmith import traceable
@@ -11,10 +12,9 @@ from app.llm.schemas import GenerationConfig, LLMRequest
 from app.prompts.rag import GROUNDED_RAG
 from app.prompts.registry import render_prompt
 from app.retrieval.guardrail import RagDisclosureGuardrail
-from app.retrieval.retrieval import HybridRetriever
 from app.retrieval.schemas import RagAnswer, RetrievalRequest, RetrievedChunk
 from app.security.context_guard import ContextGuardrail
-from app.services.llm_service import run_llm_test
+from app.services.llm_service import run_llm
 
 logger = logging.getLogger(__name__)
 _NO_MATCH = "No approved documents matched this question."
@@ -27,10 +27,14 @@ class RagAnswerConfig:
     encoding_name: str
 
 
+class ChunkRetriever(Protocol):
+    async def retrieve(self, request: RetrievalRequest) -> list[RetrievedChunk]: ...
+
+
 class RagAnswerService:
     def __init__(
         self,
-        retriever: HybridRetriever,
+        retriever: ChunkRetriever,
         provider: LLMProvider,
         limiter: RateLimiter,
         config: RagAnswerConfig,
@@ -59,7 +63,7 @@ class RagAnswerService:
             GROUNDED_RAG,
             {"message": request.query, "context": format_context(selected)},
         )
-        result = await run_llm_test(
+        result = await run_llm(
             self._provider,
             self._limiter,
             LLMRequest(

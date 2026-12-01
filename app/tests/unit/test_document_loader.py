@@ -82,6 +82,17 @@ def test_loader_maps_market_data_context_identity(tmp_path: Path) -> None:
     assert document.access_scope == STAFF_SCOPE
 
 
+def test_portfolio_guide_is_a_staff_source() -> None:
+    relative = "rag_docs/PORTFOLIO_AND_CATALOUGE_GUIDE.md"
+    loader = ApprovedDocumentLoader(repo_root(), (relative,))
+    document = loader.load(relative)
+
+    assert document.document_id == "portfolio-and-catalogue"
+    assert document.document_type == "portfolio"
+    assert document.access_scope == STAFF_SCOPE
+    assert relative not in PUBLIC_SOURCES
+
+
 def test_public_guides_are_approved_and_omit_endpoints() -> None:
     loader = ApprovedDocumentLoader(repo_root(), tuple(sorted(PUBLIC_SOURCES)))
     for relative in PUBLIC_SOURCES:

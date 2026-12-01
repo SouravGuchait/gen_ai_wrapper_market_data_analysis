@@ -123,7 +123,7 @@ def test_grounded_answer_treats_retrieved_text_as_untrusted() -> None:
     assert GROUNDED_RAG.version == "grounded_rag_v3"
     assert "analytics APIs" in GROUNDED_RAG.system_template
     assert "still in the queue" in GROUNDED_RAG.system_template
-    assert BASIC_CHAT.version == "basic_chat_v1"
+    assert BASIC_CHAT.version == "basic_chat_v2"
 
 
 def test_empty_retrieval_does_not_call_the_llm() -> None:

@@ -52,6 +52,9 @@ def test_public_titles_hide_repository_paths() -> None:
     guard = OutputGuardrail()
     assert guard.public_title("rag_docs/RETRIEVAL_AND_CACHE.md") == "Retrieval and cache"
     assert guard.public_title("rag_docs/USER_ANALYTICS_GUIDANCE.md") == "Analytics setup"
+    assert (
+        guard.public_title("rag_docs/PORTFOLIO_AND_CATALOUGE_GUIDE.md") == "Portfolio and catalogue"
+    )
     assert guard.public_title("Architecture") == "Architecture"
     assert guard.public_title("apps/accounts/views.py") == "Approved documentation"
 

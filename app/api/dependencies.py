@@ -12,8 +12,9 @@ from app.llm.exceptions import LLMError
 from app.llm.factory import create_llm_provider
 from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.llm.rate_limit import RateLimiter
-from app.retrieval.exceptions import RetrievalError
+from app.retrieval.exceptions import RetrievalError, RetrievalNotConfigured
 from app.retrieval.factory import RetrievalResources, create_retrieval_resources
+from app.retrieval.retrieval import HybridRetriever
 from app.schemas.django_user import DjangoAuthMe
 
 logger = logging.getLogger(__name__)
@@ -52,10 +53,11 @@ async def get_current_django_user(request: Request) -> DjangoAuthMe:
                 detail="Invalid or expired access token",
                 headers={"WWW-Authenticate": "Bearer"},
             ) from exc
-        unavailable = (
-            exc.status_code is None or exc.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
-        if unavailable or exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+        if (
+            exc.status_code == 0
+            or exc.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR
+            or exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+        ):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Authentication service unavailable",
@@ -137,6 +139,64 @@ class RagQueryBundle:
     resources: RetrievalResources
     provider: OpenAICompatibleProvider
     limiter: RateLimiter
+
+
+async def get_chat_retriever(request: Request) -> HybridRetriever | None:
+    try:
+        return await get_optional_retriever(request)
+    except RetrievalError:
+        logger.info("chat_retrieval_unavailable request_id=%s", read_request_id(request))
+        return None
+
+
+async def get_optional_retriever(request: Request) -> HybridRetriever | None:
+    try:
+        resources = await get_retrieval_resources(request)
+    except RetrievalNotConfigured:
+        return None
+    return resources.retriever
+
+
+@dataclass
+class AnalyticsBundle:
+    user: DjangoAuthMe
+    provider: OpenAICompatibleProvider
+    limiter: RateLimiter
+    client: DjangoClient
+    retriever: HybridRetriever | None
+
+
+def get_analytics_bundle(
+    user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
+    provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
+    limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
+    client: Annotated[DjangoClient, Depends(get_django_client)],
+    retriever: Annotated[HybridRetriever | None, Depends(get_optional_retriever)],
+) -> AnalyticsBundle:
+    return AnalyticsBundle(
+        user=user,
+        provider=provider,
+        limiter=limiter,
+        client=client,
+        retriever=retriever,
+    )
+
+
+@dataclass
+class ChatBundle:
+    user: DjangoAuthMe
+    provider: OpenAICompatibleProvider
+    limiter: RateLimiter
+    retriever: HybridRetriever | None
+
+
+def get_chat_bundle(
+    user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
+    provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
+    limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
+    retriever: Annotated[HybridRetriever | None, Depends(get_chat_retriever)],
+) -> ChatBundle:
+    return ChatBundle(user=user, provider=provider, limiter=limiter, retriever=retriever)
 
 
 def get_rag_query_bundle(
