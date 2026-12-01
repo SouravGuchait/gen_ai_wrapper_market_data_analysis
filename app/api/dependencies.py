@@ -15,6 +15,9 @@ from app.llm.rate_limit import RateLimiter
 from app.retrieval.exceptions import RetrievalError, RetrievalNotConfigured
 from app.retrieval.factory import RetrievalResources, create_retrieval_resources
 from app.retrieval.retrieval import HybridRetriever
+from app.rules.factory import RuleRuntimeCache
+from app.rules.reader import DjangoApprovedRuleReader
+from app.rules.service import ApprovedRuleSyncService
 from app.schemas.django_user import DjangoAuthMe
 
 logger = logging.getLogger(__name__)
@@ -197,6 +200,14 @@ def get_chat_bundle(
     retriever: Annotated[HybridRetriever | None, Depends(get_chat_retriever)],
 ) -> ChatBundle:
     return ChatBundle(user=user, provider=provider, limiter=limiter, retriever=retriever)
+
+
+def get_approved_rule_sync(request: Request) -> ApprovedRuleSyncService:
+    cache = getattr(request.app.state, "rule_runtime_cache", None)
+    if not isinstance(cache, RuleRuntimeCache):
+        cache = RuleRuntimeCache(get_settings())
+        request.app.state.rule_runtime_cache = cache
+    return ApprovedRuleSyncService(DjangoApprovedRuleReader(get_django_client(request)), cache)
 
 
 def get_rag_query_bundle(

@@ -242,7 +242,9 @@ Redis caches selected GETs (`apps.common.cache_service`) with generation-counter
 
 Mounted at `/api/v1/rules/` **only when** `ENABLE_VALIDATION_RULES=true`.
 
-This stores **documents**, it does **not** call an LLM and does **not** apply rules during ingestion. Built-in row checks stay Feature 021 (`apps/ingestion/parsers/validation.py`). A wrapper that compiles natural language → JSON should POST that JSON to `compiled-config/`; do not execute user text.
+This stores **documents**. Django does **not** call an LLM. A wrapper that compiles natural language → JSON should POST that JSON to `compiled-config/`; do not execute user text.
+
+User-owned imports stage CSV chunks and wait. Rows are inserted only after that user has an **approved** `compiled_config` in MySQL for the file's asset type. `POST /api/v1/ingestion/apply/` runs those rules together with the built-in checks (`apps/ingestion/parsers/validation.py`), inserts surviving OHLCV or tick rows, and deletes staging. Scheduler ingestions with no owner still use only the built-in checks. Pinecone indexing is a separate FastAPI `/context/` call; it does not insert market-data rows.
 
 One configuration per `(user, asset_type)` where `asset_type` is `ohlcv` or `tick`. Versions are retained. Approved versions are immutable.
 
@@ -253,11 +255,13 @@ One configuration per `(user, asset_type)` where `asset_type` is `ohlcv` or `tic
 | GET | `/api/v1/rules/schema/?asset_type=ohlcv` | owner | none; allowed columns and operators |
 | GET | `/api/v1/rules/{configuration_id}/` | owner | none; current + `versions` |
 | PATCH | `/api/v1/rules/{configuration_id}/` | owner | `{ "description" }` |
-| POST | `/api/v1/rules/{configuration_id}/compiled-config/` | **staff**, own config | constrained JSON document |
+| POST | `/api/v1/rules/{configuration_id}/compiled-config/` | **any authenticated owner** | constrained JSON document |
 | POST | `/api/v1/rules/{configuration_id}/approve/` | owner | empty |
 | POST | `/api/v1/rules/{configuration_id}/reject/` | owner | empty |
+| POST | `/api/v1/rules/{configuration_id}/modify/` | owner | `{ "description" }` — new draft when the current version was already reviewed |
+| POST | `/api/v1/ingestion/apply/` | owner | optional `{ "asset_type": "ohlcv" \| "tick" }` — insert staged rows for that type |
 
-Lifecycle: `draft` → staff import sets `needs_review` → owner `approve` / `reject`. Rejected/failed cannot be approved. After approve, PATCH description starts a **new** draft version.
+Lifecycle: `draft` → owner import sets `needs_review` → owner `approve` / `reject`. Rejected/failed cannot be approved. After approve, PATCH or `modify` starts a **new** draft version. Another user's configuration is `404` on every write, including `compiled-config`. `apply` returns `409` when the requested asset type has no approved compiled rules; staged chunks stay.
 
 Create:
 
@@ -271,7 +275,7 @@ POST /api/v1/rules/
 
 Schema discovery (`GET .../schema/?asset_type=ohlcv`) returns `schema_version` (currently 1), columns with types, operators with required fields.
 
-Compiled document (staff import). Unknown fields rejected. No implicit coercion. Max 100 rules, 64 KiB.
+Compiled document (owner import). Unknown fields rejected. No implicit coercion. Max 100 rules, 64 KiB.
 
 ```json
 {
@@ -313,6 +317,18 @@ Implementation map for a wrapper:
 | Persistence | `UserValidationConfiguration`, `ValidationConfigurationVersion` |
 
 All mutations are audited.
+
+`GET /api/v1/ingestion/` lists each owned file with `filename`, `status`, `rule` (ingestion file rule: `id`, `name`, `data_type`), `validation_rules` (`configuration_id`, `asset_type`, `version`, `status`, `rules_count`, or `null`), `accepted_rows`, and `rejected_rows`. Status `awaiting_validation` means chunks are staged and rows are not inserted yet.
+
+`is_new_rule` is not stored. FastAPI `/interpret/` returns it for that call: `true` when it compiled a new candidate, `false` when it reused an approved MySQL or Pinecone rule. Django already has `status` and `compiled_config` for that decision.
+
+Streamlit chooses asset types from the staged files in the import (`DAILY_OHLCV` → `ohlcv`, `TICK_DATA` → `tick`). Only OHLCV files → ohlcv rules and ohlcv insert. Only tick files → tick only. Both file types → both, then one results table. Do not interpret or `apply` an asset type that was not staged.
+
+Streamlit import modal (`features/FEATURE_0026.md`), after rules are approved or an existing approved rule is reused:
+
+1. Keep the dialog open. Inside the **chat window only** (not over the whole popup), show a frontier-model loading badge: *"Saving rules..."* while `compiled-config` / `approve` / `ingestion/apply/` / FastAPI `/context/` finish.
+2. Then show a table in that same dialog: **File**, **Status**, **Validation rules**, **Inserted rows** (`accepted_rows`), **Rejected rows** (`rejected_rows`).
+3. Put a single **Close** button at the bottom center. The user closes the dialog; it does not close itself.
 
 ---
 
@@ -385,7 +401,7 @@ Anti-patterns: Express Mode; a `market-data-nginx` **service**; Secrets Manager 
 Not duplicated here; see `README.md`.
 
 - Portfolios `/api/v1/portfolios/`
-- Ingestion import `/api/v1/ingestion/files/import/`
+- Ingestion import `/api/v1/ingestion/files/import/`, then `POST /api/v1/ingestion/apply/` after approved rules exist
 - Instruments `/api/v1/instruments/`
 - Audit `/api/v1/audit/` (read-only)
 
