@@ -70,6 +70,9 @@ def test_tool_and_rule_allowlists() -> None:
     rejected = guard.check_rule("password", "equal", "ohlcv")
     assert rejected.allowed is False
     assert guard.check_rule("price", "greater_than", "tick").allowed is True
+    assert guard.check_rule("side", "in_set", "tick").allowed is True
+    assert guard.check_rule("adjusted_close", "greater_than", "ohlcv").allowed is True
+    assert guard.check_rule("close", "greater_than", "tick").allowed is False
     assert guard.check_rule("close", "greater_than", "trades").allowed is False
 
 

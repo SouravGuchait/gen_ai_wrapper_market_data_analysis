@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
 from app.clients.django import DjangoAPIError, DjangoClient
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.exceptions import LLMError
 from app.llm.factory import create_llm_provider
@@ -16,9 +16,12 @@ from app.retrieval.exceptions import RetrievalError, RetrievalNotConfigured
 from app.retrieval.factory import RetrievalResources, create_retrieval_resources
 from app.retrieval.retrieval import HybridRetriever
 from app.rules.factory import RuleRuntimeCache
+from app.rules.history import DjangoRuleHistory
+from app.rules.interpreter import RuleInterpreterService
 from app.rules.reader import DjangoApprovedRuleReader
-from app.rules.service import ApprovedRuleSyncService
+from app.rules.service import ApprovedRuleSyncService, RuleContextSearchService
 from app.schemas.django_user import DjangoAuthMe
+from app.security.pipeline import GuardrailPipeline
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +203,36 @@ def get_chat_bundle(
     retriever: Annotated[HybridRetriever | None, Depends(get_chat_retriever)],
 ) -> ChatBundle:
     return ChatBundle(user=user, provider=provider, limiter=limiter, retriever=retriever)
+
+
+class RuleModelGateway:
+    """Opens the configured chat model only when interpretation needs a new rule."""
+
+    def __init__(self, request: Request, settings: Settings, limiter: RateLimiter) -> None:
+        self._request = request
+        self.limiter = limiter
+        self.temperature = settings.llm_temperature
+        self.max_output_tokens = settings.llm_max_output_tokens
+        self.timeout_seconds = settings.llm_timeout_seconds
+        self.max_retries = settings.max_rule_generation_retries
+        self.similarity_threshold = settings.rule_reuse_similarity_threshold
+
+    def compiler(self) -> OpenAICompatibleProvider:
+        return get_llm_provider(self._request)
+
+
+def get_rule_interpreter(request: Request) -> RuleInterpreterService:
+    settings = get_settings()
+    cache = getattr(request.app.state, "rule_runtime_cache", None)
+    if not isinstance(cache, RuleRuntimeCache):
+        cache = RuleRuntimeCache(settings)
+        request.app.state.rule_runtime_cache = cache
+    return RuleInterpreterService(
+        DjangoRuleHistory(get_django_client(request)),
+        GuardrailPipeline(settings.max_prompt_chars),
+        RuleContextSearchService(cache),
+        RuleModelGateway(request, settings, get_llm_rate_limiter(request)),
+    )
 
 
 def get_approved_rule_sync(request: Request) -> ApprovedRuleSyncService:

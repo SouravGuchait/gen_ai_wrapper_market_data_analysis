@@ -101,6 +101,22 @@ class OpenAICompatibleProvider:
         config: GenerationConfig,
         schema: type[T],
     ) -> T:
+        parsed, _usage = await self.generate_structured_result(
+            system_message=system_message,
+            user_message=user_message,
+            config=config,
+            schema=schema,
+        )
+        return parsed
+
+    async def generate_structured_result[T: BaseModel](
+        self,
+        *,
+        system_message: str,
+        user_message: str,
+        config: GenerationConfig,
+        schema: type[T],
+    ) -> tuple[T, TokenUsage]:
         messages = _messages(system_message, user_message)
         started = asyncio.get_running_loop().time()
         try:
@@ -127,7 +143,7 @@ class OpenAICompatibleProvider:
             usage.total_tokens,
             raw.id or "",
         )
-        return parsed
+        return parsed, usage
 
     async def complete_with_tools(
         self,

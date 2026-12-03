@@ -190,6 +190,22 @@ Do not put that access token in `dev-ai.env`. `RuleContextSearchService.search_s
 filters by the caller `user_id` and `asset_type`. The standard suite mocks
 Django, embeddings, and Pinecone.
 
+`POST /api/v1/rules/{configuration_id}/interpret/` reads that same configuration
+and `GET /api/v1/rules/schema/?asset_type=ohlcv|tick`. A retained approved
+version with the same normalized description, asset type, and current schema
+version is returned with `is_new_rule` false and
+`resolution_source` `mysql_approved_cache`. Otherwise the rules index is
+searched. A hit at or above `RULE_REUSE_SIMILARITY_THRESHOLD` (default 0.95)
+with the same normalized description is `pinecone_approved_cache`. Pinecone
+failures continue to `rule_interpreter_v1`. A new candidate is
+`llm_generated`. The route does not approve a rule, write Pinecone, or call
+Django `compiled-config/`, `approve/`, `reject/`, or `modify/`.
+`MAX_RULE_GENERATION_RETRIES` (default 2) retries transient and schema
+failures only. The output guard accepts the canonical OHLCV and tick columns
+from Django's schema endpoint, including `side` and `adjusted_close`. A column
+outside that list is rejected and is not returned as a candidate. The audit
+log records the user id from `GET /api/v1/auth/me/`.
+
 ## Security guardrails
 
 Chat, analytics, and RAG share `GuardrailPipeline` in

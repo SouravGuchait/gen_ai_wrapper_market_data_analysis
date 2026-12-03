@@ -18,6 +18,8 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.django_api_host_header is None
     assert settings.django_timeout_seconds == 10
     assert settings.log_file_path == "/var/log/ai/app.log"
+    assert settings.rule_reuse_similarity_threshold == 0.95
+    assert settings.max_rule_generation_retries == 2
 
 
 def test_settings_reject_port_outside_range() -> None:

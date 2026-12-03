@@ -64,8 +64,37 @@ _RULE_OPERATORS = frozenset(
         "in_set",
     }
 )
-_OHLCV_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "trading_date"})
-_TICK_COLUMNS = frozenset({"price", "quantity", "event_timestamp"})
+_OHLCV_COLUMNS = frozenset(
+    {
+        "exchange_identifier",
+        "instrument_identifier",
+        "instrument_name",
+        "asset_class",
+        "currency",
+        "trading_date",
+        "timestamp",
+        "open",
+        "high",
+        "low",
+        "close",
+        "adjusted_close",
+        "volume",
+    }
+)
+_TICK_COLUMNS = frozenset(
+    {
+        "exchange_identifier",
+        "instrument_identifier",
+        "event_timestamp",
+        "price",
+        "quantity",
+        "exchange_trade_id",
+        "sequence_number",
+        "side",
+        "source_metadata",
+        "deduplication_key",
+    }
+)
 _RULE_COLUMNS = {"ohlcv": _OHLCV_COLUMNS, "tick": _TICK_COLUMNS}
 
 
