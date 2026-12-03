@@ -17,7 +17,7 @@ from app.prompts.registry import render_prompt
 from app.retrieval.access import PUBLIC_SCOPE
 from app.retrieval.exceptions import RetrievalError
 from app.retrieval.schemas import RetrievalRequest, RetrievedChunk
-from app.schemas.analytics import AnalyticsAnswer, AnalyticsData, AnalyticsSeries, AnalyticsSource
+from app.schemas.analytics import AnalyticsAnswer, AnalyticsData, AnalyticsSeries
 from app.security.pipeline import GuardrailPipeline
 from app.services.llm_service import run_llm
 from app.tools.django_analytics import DjangoAnalyticsExecutor, MetricFacts, ToolResult
@@ -183,9 +183,7 @@ class AnalyticsAssistant:
     async def answer(self, request: AnalyticsRequest) -> AnalyticsAnswer:
         message = self._pipeline.screen_input(request.message, request.request_id, request.user_id)
         if _asks_for_recent_calendar_span(message):
-            return _direct(
-                request, "analytics", "clarification_required", _RANGE_ASK, ReferenceNotes("", ())
-            )
+            return _direct(request, "analytics", "clarification_required", _RANGE_ASK)
         notes = await self._references.lookup(message, request.request_id, request.user_id)
         calls = await self._select(message, notes.text, request)
         return await self._finish(message, notes, calls, request)
@@ -235,15 +233,14 @@ class AnalyticsAssistant:
     ) -> AnalyticsAnswer:
         kept = _kept_calls(calls)
         if kept is None:
-            return _direct(request, "unsupported", "unsupported", _TOO_MANY, notes)
+            return _direct(request, "unsupported", "unsupported", _TOO_MANY)
         if len(kept) == 0:
             return await self._without_tools(message, notes, request)
-        return await self._execute(message, notes, kept, request)
+        return await self._execute(message, kept, request)
 
     async def _execute(
         self,
         message: str,
-        notes: ReferenceNotes,
         calls: list[SelectedToolCall],
         request: AnalyticsRequest,
     ) -> AnalyticsAnswer:
@@ -251,8 +248,8 @@ class AnalyticsAssistant:
             bound = [_bind_portfolio_name(call, self._portfolio_names) for call in calls]
             results = await self._run_calls(bound, request)
         except ToolRejected as exc:
-            return _rejected(request, exc, notes)
-        return await self._explain(message, results, notes, request)
+            return _rejected(request, exc)
+        return await self._explain(message, results, request)
 
     async def _without_tools(
         self,
@@ -261,12 +258,12 @@ class AnalyticsAssistant:
         request: AnalyticsRequest,
     ) -> AnalyticsAnswer:
         if _unsupported_question(message):
-            return _direct(request, "unsupported", "unsupported", _UNSUPPORTED, notes)
+            return _direct(request, "unsupported", "unsupported", _UNSUPPORTED)
         if notes.text == "":
-            return _direct(request, "conceptual", "completed", _NO_GUIDE, notes)
+            return _direct(request, "conceptual", "completed", _NO_GUIDE)
         payload = self._pipeline.sandbox_reference(notes.text).text
         answer = await self._explain_text(message, payload, request)
-        return _direct(request, "conceptual", "completed", answer, notes)
+        return _direct(request, "conceptual", "completed", answer)
 
     async def _run_calls(
         self,
@@ -296,7 +293,6 @@ class AnalyticsAssistant:
         self,
         message: str,
         results: list[ToolResult],
-        notes: ReferenceNotes,
         request: AnalyticsRequest,
     ) -> AnalyticsAnswer:
         names = self._portfolio_names
@@ -320,7 +316,7 @@ class AnalyticsAssistant:
             answer=answer,
             intent=intent,
             data=_data_from(results, names),
-            sources=_sources(results, notes),
+            sources=[],
             status="completed",
         )
 
@@ -414,16 +410,12 @@ def _unsupported_question(message: str) -> bool:
     return any(marker in lowered for marker in markers)
 
 
-def _rejected(
-    request: AnalyticsRequest,
-    exc: ToolRejected,
-    notes: ReferenceNotes,
-) -> AnalyticsAnswer:
+def _rejected(request: AnalyticsRequest, exc: ToolRejected) -> AnalyticsAnswer:
     if exc.status == "clarification_required":
-        return _direct(request, "analytics", "clarification_required", exc.answer, notes)
+        return _direct(request, "analytics", "clarification_required", exc.answer)
     if exc.status == "unsupported":
-        return _direct(request, "unsupported", "unsupported", exc.answer, notes)
-    return _direct(request, "analytics", "failed", exc.answer, notes)
+        return _direct(request, "unsupported", "unsupported", exc.answer)
+    return _direct(request, "analytics", "failed", exc.answer)
 
 
 def _direct(
@@ -431,14 +423,13 @@ def _direct(
     intent: Literal["conceptual", "analytics", "comparison", "unsupported"],
     status: Literal["completed", "clarification_required", "unsupported", "failed"],
     answer: str,
-    notes: ReferenceNotes,
 ) -> AnalyticsAnswer:
     return AnalyticsAnswer(
         conversation_id=request.conversation_id,
         answer=answer,
         intent=intent,
         data=AnalyticsData(),
-        sources=[AnalyticsSource(type="documentation", name=name) for name in notes.sources],
+        sources=[],
         status=status,
     )
 
@@ -483,13 +474,6 @@ def _series(result: ToolResult, names: dict[str, str]) -> AnalyticsSeries:
         results=result.results,
         maximum_drawdown=result.maximum_drawdown,
     )
-
-
-def _sources(results: Sequence[ToolResult], notes: ReferenceNotes) -> list[AnalyticsSource]:
-    sources = [AnalyticsSource(type="django_api", name=item.source_name) for item in results]
-    for name in notes.sources:
-        sources.append(AnalyticsSource(type="documentation", name=name))
-    return sources
 
 
 class _Availability(BaseModel):

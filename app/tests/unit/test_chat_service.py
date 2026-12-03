@@ -84,7 +84,7 @@ def test_chat_uses_the_versioned_prompt_and_does_not_store_history() -> None:
     assert provider.system_message == BASIC_CHAT.system_template
     assert UNTRUSTED_USER_TEXT in provider.system_message
     assert "What is RSI?" not in provider.system_message
-    assert BASIC_CHAT.version == "basic_chat_v2"
+    assert BASIC_CHAT.version == "basic_chat_v3"
 
 
 class _Retriever:

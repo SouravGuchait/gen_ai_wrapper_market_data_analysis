@@ -36,6 +36,26 @@ class IntentClassification(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class AssistanceIntent(BaseModel):
+    """Intent label for the assistance graph. It does not select a tool."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    intent: Literal[
+        "analytics",
+        "comparison",
+        "conceptual",
+        "general_technical",
+        "documentation",
+        "architecture",
+        "troubleshooting",
+        "validation_rules",
+        "unknown",
+        "unsupported",
+    ]
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class ClarificationQuestions(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 

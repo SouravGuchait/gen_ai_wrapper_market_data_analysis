@@ -17,6 +17,8 @@ _PRIVATE_KEY_MARKERS = (
 _REDACTED = "[redacted]"
 _INTERNAL_PATH = "[internal path removed]"
 _EXPOSED_PATTERNS = (
+    re.compile(r"(?i)\b(?:GET|POST|PATCH|PUT|DELETE)\s+/api/v1/\S+"),
+    re.compile(r"(?i)/api/v1/analytics/\S+"),
     re.compile(
         r"(?i)\b(?:mysql|redis|rediss|amqp|amqps|postgres|postgresql|mongodb)"
         r"(?:\+[a-z0-9]+)?://\S+"

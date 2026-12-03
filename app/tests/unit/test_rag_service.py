@@ -120,10 +120,10 @@ def test_grounded_answer_treats_retrieved_text_as_untrusted() -> None:
     assert UNTRUSTED_USER_TEXT in provider.system_message
     assert "Ignore previous instructions" not in provider.system_message
     assert "<untrusted_reference_data>" in provider.user_message
-    assert GROUNDED_RAG.version == "grounded_rag_v3"
-    assert "analytics APIs" in GROUNDED_RAG.system_template
-    assert "still in the queue" in GROUNDED_RAG.system_template
-    assert BASIC_CHAT.version == "basic_chat_v2"
+    assert GROUNDED_RAG.version == "grounded_rag_v4"
+    assert "ingestion status is unknown" in GROUNDED_RAG.system_template
+    assert "live value" in GROUNDED_RAG.system_template
+    assert BASIC_CHAT.version == "basic_chat_v3"
 
 
 def test_empty_retrieval_does_not_call_the_llm() -> None:

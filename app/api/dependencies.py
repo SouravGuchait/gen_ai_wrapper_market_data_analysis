@@ -194,6 +194,7 @@ class ChatBundle:
     provider: OpenAICompatibleProvider
     limiter: RateLimiter
     retriever: HybridRetriever | None
+    client: DjangoClient
 
 
 def get_chat_bundle(
@@ -201,8 +202,15 @@ def get_chat_bundle(
     provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
     limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
     retriever: Annotated[HybridRetriever | None, Depends(get_chat_retriever)],
+    client: Annotated[DjangoClient, Depends(get_django_client)],
 ) -> ChatBundle:
-    return ChatBundle(user=user, provider=provider, limiter=limiter, retriever=retriever)
+    return ChatBundle(
+        user=user,
+        provider=provider,
+        limiter=limiter,
+        retriever=retriever,
+        client=client,
+    )
 
 
 class RuleModelGateway:

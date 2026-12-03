@@ -20,6 +20,9 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.log_file_path == "/var/log/ai/app.log"
     assert settings.rule_reuse_similarity_threshold == 0.95
     assert settings.max_rule_generation_retries == 2
+    assert settings.max_workflow_steps == 16
+    assert settings.max_tool_executions == 3
+    assert settings.redis_url == ""
 
 
 def test_settings_reject_port_outside_range() -> None:

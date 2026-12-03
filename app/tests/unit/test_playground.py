@@ -106,7 +106,7 @@ def test_playground_posts_analytics_questions_to_the_analytics_endpoint() -> Non
                         "window": 20,
                         "results": [{"sma": None}, {"sma": 191.25}],
                     },
-                    "sources": [{"type": "django_api", "name": "GET /api/v1/analytics/sma/"}],
+                    "sources": [],
                     "status": "completed",
                 },
                 "errors": None,
@@ -124,7 +124,7 @@ def test_playground_posts_analytics_questions_to_the_analytics_endpoint() -> Non
         assert reply.error == ""
         assert "Django" in reply.text
         assert "intent=analytics" in reply.detail
-        assert "GET /api/v1/analytics/sma/" in reply.detail
+        assert "GET /api/v1/analytics" not in reply.detail
         assert "access-token" not in reply.text
 
     asyncio.run(call())
@@ -149,8 +149,14 @@ def test_figure_questions_use_the_analytics_endpoint() -> None:
     assert message_uses_analytics("ACME last 20 days return and sma")
     assert message_uses_analytics("daily returns of sma")
     assert message_uses_analytics("what's the sma of core book in 2029 to 2030")
+    assert message_uses_analytics("what's the drawdown on acme and xlon")
+    assert message_uses_analytics(
+        "What is the drawdown for ACME on XLON from 2030-06-01 to 2031-04-10?"
+    )
+    assert message_uses_analytics("Compare the 14-day RSI of ACME and BETA")
     assert not message_uses_analytics("What is a portfolio?")
     assert not message_uses_analytics("what is atr rsi bollinger stochastic")
+    assert not message_uses_analytics("What is drawdown?")
 
 
 def test_playground_interface_builds_without_launching() -> None:

@@ -7,22 +7,10 @@ import httpx
 
 from app.schemas.analytics import AnalyticsEnvelope
 from app.schemas.assistant import ChatEnvelope
+from app.services.question_kind import asks_for_figures
 
 _CHAT_PATH = "/api/v1/assistant/chat/"
 _ANALYTICS_PATH = "/api/v1/assistant/analytics/"
-_FIGURE_MARKERS = (
-    "sma",
-    "ema",
-    "macd",
-    "return",
-    "moving average",
-    "bollinger",
-    "atr",
-    "rsi",
-    "stochastic",
-    "drawdown",
-    "candle",
-)
 
 
 @dataclass(frozen=True)
@@ -84,7 +72,7 @@ def build_interface(api_base_url: str) -> gr.Blocks:
         token: str,
     ) -> tuple[list[dict[str, str]], str, str]:
         async with httpx.AsyncClient(timeout=60) as client:
-            if message_uses_analytics(message):
+            if asks_for_figures(message):
                 reply = await post_analytics(api_base_url, token, message, client)
             else:
                 reply = await post_chat(api_base_url, token, message, client)
@@ -126,17 +114,7 @@ def build_interface(api_base_url: str) -> gr.Blocks:
 
 
 def message_uses_analytics(message: str) -> bool:
-    lowered = message.lower().strip()
-    if not any(marker in lowered for marker in _FIGURE_MARKERS):
-        return False
-    return not _is_definition(lowered)
-
-
-def _is_definition(lowered: str) -> bool:
-    prefixes = ("what is ", "what's ", "whats ", "define ", "explain ")
-    if not lowered.startswith(prefixes):
-        return False
-    return " of " not in lowered and "last " not in lowered
+    return asks_for_figures(message)
 
 
 def main() -> None:
@@ -205,7 +183,6 @@ def _analytics_reply(response: httpx.Response) -> PlaygroundReply:
             message = envelope.errors[0]
         return _failed(message)
     data = envelope.data
-    source_names = ", ".join(source.name for source in data.sources)
     return PlaygroundReply(
         text=data.answer,
         provider="",
@@ -214,7 +191,7 @@ def _analytics_reply(response: httpx.Response) -> PlaygroundReply:
         output_tokens=0,
         total_tokens=0,
         error="",
-        detail=f"intent={data.intent} status={data.status} sources={source_names}",
+        detail=f"intent={data.intent} status={data.status}",
     )
 
 

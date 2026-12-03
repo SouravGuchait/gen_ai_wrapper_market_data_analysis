@@ -155,7 +155,7 @@ def test_sma_preserves_null_warm_up_and_does_not_replace_django_figures() -> Non
     assert answer.data.window == 20
     assert answer.data.results[0]["sma"] is None
     assert answer.data.results[1]["sma"] == 191.25
-    assert answer.sources[0].name == "GET /api/v1/analytics/sma/"
+    assert answer.sources == []
     assert seen[0].url.params["window"] == "20"
     assert "start" not in seen[0].url.params
     assert seen[0].headers["authorization"] == f"Bearer {_TOKEN}"
@@ -177,8 +177,7 @@ def test_reference_lookup_is_approved_scope_and_not_used_as_a_number() -> None:
     assert "<untrusted_reference_data>" in model.prompts[0]
     assert "XNAS" in model.prompts[0]
     assert answer.data.results == []
-    assert answer.sources[-1].type == "documentation"
-    assert answer.sources[-1].name == "Analytics guide"
+    assert answer.sources == []
 
 
 def test_ambiguous_symbol_asks_for_an_exchange_without_explaining_numbers() -> None:
