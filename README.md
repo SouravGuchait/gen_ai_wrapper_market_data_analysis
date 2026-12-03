@@ -68,11 +68,13 @@ model. Chat, analytics, and RAG use that model. Chat accepts
 is echoed when the client sends one. Nothing is stored, so one user cannot
 read another user's messages by reusing an id.
 
-Prompt text lives in versioned definitions: `basic_chat_v2`,
+Prompt text lives in versioned definitions: `basic_chat_v3`,
 `rule_interpreter_v1`, `intent_classifier_v1`, and `ai_assistant_v1`. Chat
-retrieves approved documents and answers with `grounded_rag_v3` when a chunk
-matches. It uses `basic_chat_v2` when retrieval is not configured or nothing
-matches. Structured calls validate Pydantic models such as `RuleDraft`.
+retrieves approved documents and answers with `grounded_rag_v4` when a chunk
+matches. It uses `basic_chat_v3` when retrieval is not configured or nothing
+matches. A question that names a metric and an instrument, exchange, portfolio,
+or date is answered by the analytics tools instead of RAG. Structured calls
+validate Pydantic models such as `RuleDraft`.
 Invalid structured output is not retried. Timeouts, rate limits, and provider
 outages still stop at `LLM_MAX_RETRIES`.
 
@@ -93,18 +95,19 @@ tests.
 ## Analytics tool calling
 
 `POST /api/v1/assistant/analytics/` accepts the same Django Bearer token and
-chat body as `POST /api/v1/assistant/chat/`. FastAPI verifies the caller with
-`GET /api/v1/auth/me/`, loads that caller's portfolios with the same Bearer
-token, then reads that caller's portfolios, the exchange list, and the
-instrument list before the model speaks. It optionally retrieves public
+chat body as `POST /api/v1/assistant/chat/`. Streamlit's Help Assistant posts
+only to chat. Chat sends figure questions through this same analytics path, so
+Django is called with the named symbol, exchange, and dates. FastAPI verifies
+the caller with `GET /api/v1/auth/me/`, loads that caller's portfolios with the
+same Bearer token, then reads that caller's portfolios, the exchange list, and
+the instrument list before the model speaks. It optionally retrieves public
 analytics guide chunks, and asks the
 LangChain model which approved read-only tool to call. Questions about "my"
 instruments use only that portfolio list. The explanation names the portfolio
 and does not print its id. An empty Django series says that no
-candle aggregation or daily bars exist for the requested instrument. A request
-for the last 20 calendar days asks for one quarter inside the stored history,
-2025-12-02 through 2030-04-04, before Django is called. The playground Send
-button uses this route when the message names an indicator or a return.
+candle aggregation or daily bars exist for the requested instrument and window.
+The playground Send button uses this route when the message names an indicator
+or a return.
 `app/tools/django_analytics.py` validates the arguments and sends one GET to
 the matching Django `/api/v1/analytics/` endpoint with that same Bearer token.
 Django calculates the figures. A candle read that returns no complete bars is
@@ -116,8 +119,9 @@ comparison. Volume, price-action, and statistical indicators, and SQL, are
 refused without a Django call.
 
 The response envelope is the usual `success` / `data` / `errors` wrapper.
-`data` contains `answer`, `intent`, the Django `data` payload, `sources`,
-and `status`. Analytics `401` and `403` are not retried. The Gradio
+`data` contains `answer`, `intent`, the Django `data` payload, empty
+`sources`, and `status`. Assistant analytics replies do not echo Django
+paths or RAG titles. Analytics `401` and `403` are not retried. The Gradio
 playground Analytics button posts to this route and does not create a
 provider client.
 
@@ -205,6 +209,14 @@ failures only. The output guard accepts the canonical OHLCV and tick columns
 from Django's schema endpoint, including `side` and `adjusted_close`. A column
 outside that list is rejected and is not returned as a candidate. The audit
 log records the user id from `GET /api/v1/auth/me/`.
+
+## LangGraph workflows
+
+Three separate orchestrators live under `app/graphs/`. Each one stops at `MAX_WORKFLOW_STEPS` (default 16). The rule graph retries an invalid schema up to `MAX_RULE_GENERATION_RETRIES`. The assistance graph runs approved analytics tools at most `MAX_TOOL_EXECUTIONS` times, then checks that numbers in the answer appear in the tool payload. Documentation, architecture, troubleshooting, and validation-rule intents stop at a retrieval hook and do not call Pinecone. The overview graph answers a high-level platform question and strips repository paths and secrets.
+
+Checkpoints use `REDIS_URL`. The intended host is the existing `market_data_analysis-redis` instance. `langgraph-checkpoint-redis` stores JSON documents and search indexes, so that Redis has to provide RedisJSON and RediSearch. The Django bearer token is passed only in the LangGraph run config. It is not a checkpoint field. LangSmith traces for these runs keep the user id, request id, and conversation id, and omit the token and the question text.
+
+The existing chat, analytics, and rule HTTP routes still call their current services. The graph classes are the orchestration layer on top of those services.
 
 ## Security guardrails
 

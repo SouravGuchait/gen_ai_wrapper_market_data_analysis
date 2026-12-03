@@ -170,6 +170,44 @@ class RuleInterpreterService:
     )
     async def interpret(self, call: InterpretCall) -> RuleInterpretResult:
         result = await self._resolve(call)
+        self._audit(call, result)
+        return result
+
+    @traceable(
+        name="rule_compile_once",
+        run_type="chain",
+        process_inputs=_redact_trace_inputs,
+        process_outputs=_redact_trace_output,
+    )
+    async def compile_once(self, call: InterpretCall) -> RuleInterpretResult:
+        """One cache lookup and at most one model call. The graph owns retries."""
+        draft = await self._history.read(call.configuration_id, call.authorization)
+        description = self._guard.screen_input(draft.description, call.request_id, call.user_id)
+        if description.strip() == "":
+            result = _stopped(draft, "ambiguous", ("Provide a validation description.",))
+            self._audit(call, result)
+            return result
+        result = await self._compile_once_with_schema(draft, description, call)
+        self._audit(call, result)
+        return result
+
+    async def _compile_once_with_schema(
+        self,
+        draft: ConfigurationDraft,
+        description: str,
+        call: InterpretCall,
+    ) -> RuleInterpretResult:
+        allowlist = await self._history.schema(draft.asset_type, call.authorization)
+        cached = match_approved(draft, description, allowlist)
+        if cached is not None:
+            return _reuse(draft, cached.version, cached.compiled, "mysql_approved_cache")
+        searched = await self._from_pinecone(draft, description, allowlist, call)
+        if searched is not None:
+            return searched
+        attempt = await self._one_attempt(draft, description, allowlist, call)
+        return _with_usage(attempt.result, attempt.usage, attempt.model_id)
+
+    def _audit(self, call: InterpretCall, result: RuleInterpretResult) -> None:
         logger.info(
             "rule_interpret request_id=%s user_id=%s configuration_id=%s "
             "resolution_source=%s is_new_rule=%s status=%s input_tokens=%d "
@@ -187,7 +225,6 @@ class RuleInterpreterService:
             result.prompt_version,
         )
         self._remember(call, result)
-        return result
 
     async def _resolve(self, call: InterpretCall) -> RuleInterpretResult:
         draft = await self._history.read(call.configuration_id, call.authorization)

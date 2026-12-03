@@ -146,7 +146,9 @@ def test_analytics_route_returns_django_figures_for_the_authenticated_user() -> 
     assert body["data"]["conversation_id"] == "conversation-id"
     assert body["data"]["data"]["results"][0]["sma"] is None
     assert body["data"]["data"]["results"][1]["sma"] == 191.25
-    assert body["data"]["sources"][0]["name"] == "GET /api/v1/analytics/sma/"
+    assert body["data"]["sources"] == []
+    assert "GET /api/v1/analytics" not in response.text
+    assert "Analytics guide" not in response.text
     holdings = [item for item in seen if item.url.path.endswith("/portfolios/")]
     analytics = [item for item in seen if item.url.path.endswith("/sma/")]
     assert holdings[0].headers["authorization"] == "Bearer test-access-token"
@@ -158,6 +160,86 @@ def test_analytics_route_returns_django_figures_for_the_authenticated_user() -> 
     assert "test-access-token" not in rendered
     assert "test-access-token" not in response.text
     assert _QUESTION not in rendered
+
+
+def test_chat_figure_question_calls_django_drawdown() -> None:
+    seen: list[httpx.Request] = []
+    question = "What is the drawdown for ACME on XLON from 2030-06-01 to 2031-04-10?"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/auth/me/"):
+            return httpx.Response(200, json={"id": 21, "username": "alice"})
+        seen.append(request)
+        if request.url.path.endswith("/drawdown/"):
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "results": [
+                            {
+                                "trading_date": "2031-04-10",
+                                "drawdown": -0.12,
+                                "maximum_drawdown": -0.12,
+                            }
+                        ],
+                        "maximum_drawdown": -0.12,
+                    },
+                },
+            )
+        return httpx.Response(200, json={"success": True, "data": {"results": []}})
+
+    provider = _ScriptedProvider(
+        [
+            SelectedToolCall(
+                name="get_drawdown",
+                arguments={
+                    "instrument_symbol": "ACME1",
+                    "exchange_code": "XLON",
+                    "start_date": "2030-06-01",
+                    "end_date": "2031-04-10",
+                },
+            )
+        ],
+        "unused",
+    )
+    app.state.django_client = DjangoClient(
+        "http://django.test/", transport=httpx.MockTransport(handler)
+    )
+    app.state.llm_provider = provider
+    app.state.llm_rate_limiter = RateLimiter(10, 60)
+    try:
+        with (
+            patch(
+                "app.api.dependencies.create_retrieval_resources",
+                side_effect=RetrievalNotConfigured("Pinecone is not configured"),
+            ),
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/api/v1/assistant/chat/",
+                json={"message": question, "conversation_id": "help-1"},
+                headers={"Authorization": "Bearer test-access-token"},
+            )
+    finally:
+        _clear_state()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    assert body["data"]["intent"] == "analytics"
+    assert body["data"]["conversation_id"] == "help-1"
+    assert "response" not in body["data"]
+    assert "-12" in body["data"]["answer"]
+    assert body["data"]["sources"] == []
+    assert "GET /api/v1/analytics" not in response.text
+    assert "Analytics guide" not in response.text
+    drawdown = [item for item in seen if item.url.path.endswith("/drawdown/")]
+    assert drawdown[0].url.params["instrument_symbol"] == "ACME1"
+    assert drawdown[0].url.params["exchange_code"] == "XLON"
+    assert drawdown[0].url.params["start_date"] == "2030-06-01"
+    assert drawdown[0].url.params["end_date"] == "2031-04-10"
+    assert drawdown[0].headers["authorization"] == "Bearer test-access-token"
 
 
 def test_analytics_route_maps_a_cross_user_denial() -> None:

@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     max_prompt_chars: int = Field(default=4000, ge=1, le=32000)
     rule_reuse_similarity_threshold: float = Field(default=0.95, ge=0, le=1)
     max_rule_generation_retries: int = Field(default=2, ge=0, le=2)
+    max_workflow_steps: int = Field(default=16, ge=1, le=64)
+    max_tool_executions: int = Field(default=3, ge=1, le=10)
+    redis_url: str = ""
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = ""
     openrouter_http_referer: str = ""

@@ -23,6 +23,7 @@ def test_output_redacts_secrets_infrastructure_and_repository_paths() -> None:
             "vpc=vpc-0123456789abcdef subnet=subnet-0123456789abcdef",
             "nat=nat-0123456789abcdef instance=i-0123456789abcdef",
             "path=docs/ARCHITECTURE.md extra=apps/accounts/views.py",
+            "endpoint=GET /api/v1/analytics/drawdown/ extra=/api/v1/analytics/sma/",
             "Traceback (most recent call last):",
             '  File "app/main.py", line 3, in <module>',
             "ValueError: boom",
@@ -41,6 +42,8 @@ def test_output_redacts_secrets_infrastructure_and_repository_paths() -> None:
     assert "subnet-" not in cleaned
     assert "nat-" not in cleaned
     assert "i-0123456789abcdef" not in cleaned
+    assert "GET /api/v1/analytics" not in cleaned
+    assert "/api/v1/analytics/" not in cleaned
     assert "docs/ARCHITECTURE.md" not in cleaned
     assert "apps/accounts/views.py" not in cleaned
     assert "app/main.py" not in cleaned
