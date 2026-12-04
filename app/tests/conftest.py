@@ -22,6 +22,7 @@ def _writable_log_file_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
     monkeypatch.setenv("LOG_FILE_PATH", str(tmp_path / "app.log"))
+    monkeypatch.setenv("CACHE_ENABLED", "false")
     monkeypatch.setattr(tiktoken, "get_encoding", lambda _name: _OfflineEncoding())
     get_settings.cache_clear()
     yield

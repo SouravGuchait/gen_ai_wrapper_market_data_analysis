@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.security import HTTPBearer
 
 from app.api.dependencies import AnalyticsBundle, get_analytics_bundle
+from app.cache.analytics_cache import build_executor
+from app.cache.factory import load_cache
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.model_config import generation_config
@@ -16,7 +18,6 @@ from app.services.analytics_service import (
     AnalyticsRequest,
 )
 from app.services.llm_service import audit_user_id
-from app.tools.django_analytics import AnalyticsToolCatalog, DjangoAnalyticsExecutor
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 router = APIRouter(
@@ -33,7 +34,7 @@ async def analytics_question(
     bundle: Annotated[AnalyticsBundle, Depends(get_analytics_bundle)],
 ) -> AnalyticsEnvelope:
     settings = get_settings()
-    answer = await _assistant(bundle, settings).answer(
+    answer = await _assistant(bundle, settings, request).answer(
         AnalyticsRequest(
             message=payload.message,
             conversation_id=payload.conversation_id or "",
@@ -46,10 +47,10 @@ async def analytics_question(
     return AnalyticsEnvelope(success=True, data=answer)
 
 
-def _assistant(bundle: AnalyticsBundle, settings: Settings) -> AnalyticsAssistant:
+def _assistant(bundle: AnalyticsBundle, settings: Settings, request: Request) -> AnalyticsAssistant:
     pipeline = GuardrailPipeline(settings.max_prompt_chars)
-    catalog = AnalyticsToolCatalog(settings.django_timeout_seconds)
-    executor = DjangoAnalyticsExecutor(bundle.client, catalog, pipeline)
+    store, metrics = load_cache(request)
+    executor = build_executor(bundle.client, settings, pipeline, store, metrics)
     return AnalyticsAssistant(
         bundle.provider,
         bundle.limiter,

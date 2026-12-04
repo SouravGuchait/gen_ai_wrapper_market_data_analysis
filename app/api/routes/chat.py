@@ -15,6 +15,11 @@ from app.ai.services.chat_service import (
 )
 from app.api.chat_stream import envelope, guarded_events
 from app.api.dependencies import ChatBundle, get_chat_bundle
+from app.cache.analytics_cache import build_executor
+from app.cache.classifier import LIVE_ANALYTICS, MIXED, RequestClassifier
+from app.cache.factory import load_cache
+from app.cache.fast_path import FastPath, RouteHandlers, TurnContext
+from app.cache.workflow import AssistanceWorkflow
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.model_config import generation_config
@@ -29,8 +34,6 @@ from app.services.analytics_service import (
     AnalyticsRequest,
 )
 from app.services.llm_service import audit_user_id
-from app.services.question_kind import asks_for_figures
-from app.tools.django_analytics import AnalyticsToolCatalog, DjangoAnalyticsExecutor
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 router = APIRouter(
@@ -47,12 +50,11 @@ async def chat(
     bundle: Annotated[ChatBundle, Depends(get_chat_bundle)],
 ) -> ChatEnvelope | AnalyticsEnvelope:
     settings = get_settings()
-    if asks_for_figures(payload.message):
-        return AnalyticsEnvelope(
-            success=True,
-            data=await figure_answer(payload, request, bundle, settings),
-        )
-    return envelope(await complete_chat(payload, request, bundle, settings))
+    path = FastPath(*load_cache(request), settings)
+    return await path.respond(
+        _context(payload, request, bundle, settings),
+        _handlers(payload, request, bundle, settings),
+    )
 
 
 @router.post("/chat/stream/")
@@ -62,14 +64,20 @@ async def chat_stream(
     bundle: Annotated[ChatBundle, Depends(get_chat_bundle)],
 ) -> StreamingResponse:
     settings = get_settings()
+    route = RequestClassifier().classify(payload.message)
     frames = guarded_events(
         _documentation_done(payload, request, bundle, settings),
         _DOC_THOUGHTS,
     )
-    if asks_for_figures(payload.message):
+    if route == LIVE_ANALYTICS:
         frames = guarded_events(
             _figures(payload, request, bundle, settings),
             _FIGURE_THOUGHTS,
+        )
+    if route == MIXED:
+        frames = guarded_events(
+            _workflow_done(payload, request, bundle, settings),
+            _WORKFLOW_THOUGHTS,
         )
     return StreamingResponse(
         frames,
@@ -89,6 +97,11 @@ _FIGURE_THOUGHTS = (
     "Calling Django analytics with your signed-in account.",
     "Reading the returned points and keeping warm-up gaps null.",
 )
+_WORKFLOW_THOUGHTS = (
+    "Checking the question against the safety rules.",
+    "This question needs more than one step, so the full assistant workflow will run.",
+    "Calling the approved analytics tools with your signed-in account.",
+)
 
 
 def _documentation_done(
@@ -99,6 +112,19 @@ def _documentation_done(
 ) -> Callable[[], Awaitable[tuple[str, BaseModel]]]:
     async def load() -> tuple[str, BaseModel]:
         answer = await complete_chat(payload, request, bundle, settings)
+        return answer.response.text, envelope(answer)
+
+    return load
+
+
+def _workflow_done(
+    payload: ChatRequest,
+    request: Request,
+    bundle: ChatBundle,
+    settings: Settings,
+) -> Callable[[], Awaitable[tuple[str, BaseModel]]]:
+    async def load() -> tuple[str, BaseModel]:
+        answer = await _workflow(payload, request, bundle, settings)
         return answer.response.text, envelope(answer)
 
     return load
@@ -136,11 +162,8 @@ async def figure_answer(
     settings: Settings,
 ) -> AnalyticsAnswer:
     pipeline = GuardrailPipeline(settings.max_prompt_chars)
-    executor = DjangoAnalyticsExecutor(
-        bundle.client,
-        AnalyticsToolCatalog(settings.django_timeout_seconds),
-        pipeline,
-    )
+    store, metrics = load_cache(request)
+    executor = build_executor(bundle.client, settings, pipeline, store, metrics)
     assistant = AnalyticsAssistant(
         bundle.provider,
         bundle.limiter,
@@ -158,6 +181,60 @@ async def figure_answer(
             bearer_token=request.headers.get("authorization", "").split()[1],
         )
     )
+
+
+def _handlers(
+    payload: ChatRequest,
+    request: Request,
+    bundle: ChatBundle,
+    settings: Settings,
+) -> RouteHandlers:
+    return RouteHandlers(
+        live=lambda: figure_answer(payload, request, bundle, settings),
+        document=lambda: complete_chat(payload, request, bundle, settings),
+        faq_model=lambda: run_chat(
+            bundle.provider,
+            bundle.limiter,
+            _turn(payload, request, bundle, settings),
+        ),
+        workflow=lambda: _workflow(payload, request, bundle, settings),
+    )
+
+
+def _context(
+    payload: ChatRequest,
+    request: Request,
+    bundle: ChatBundle,
+    settings: Settings,
+) -> TurnContext:
+    del settings
+    scope = STAFF_SCOPE if bundle.user.has_staff_access() else PUBLIC_SCOPE
+    return TurnContext(
+        message=payload.message,
+        conversation_id=payload.conversation_id or "",
+        request_id=read_request_id(request),
+        user_id=audit_user_id(bundle.user),
+        access_scope=scope,
+        provider=bundle.provider.provider_name,
+        model=bundle.provider.model_id,
+    )
+
+
+async def _workflow(
+    payload: ChatRequest,
+    request: Request,
+    bundle: ChatBundle,
+    settings: Settings,
+) -> ChatAnswer:
+    store, metrics = load_cache(request)
+    workflow = AssistanceWorkflow(
+        bundle,
+        settings,
+        request.headers.get("authorization", "").split()[1],
+        store,
+        metrics,
+    )
+    return await workflow.run(_context(payload, request, bundle, settings))
 
 
 def _turn(

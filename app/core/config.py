@@ -64,6 +64,17 @@ class Settings(BaseSettings):
     max_workflow_steps: int = Field(default=16, ge=1, le=64)
     max_tool_executions: int = Field(default=3, ge=1, le=10)
     redis_url: str = ""
+    cache_enabled: bool = False
+    redis_cache_url: str = ""
+    cache_answer_ttl_seconds: int = Field(default=3600, ge=1, le=86_400)
+    cache_retrieval_ttl_seconds: int = Field(default=1800, ge=1, le=86_400)
+    cache_analytics_ttl_seconds: int = Field(default=60, ge=1, le=3600)
+    cache_conversation_ttl_seconds: int = Field(default=1800, ge=1, le=86_400)
+    cache_timeout_seconds: float = Field(default=0.3, gt=0, le=5)
+    cache_lock_seconds: int = Field(default=8, ge=1, le=60)
+    cache_prompt_version: str = ""
+    cache_knowledge_version: str = "1"
+    cache_analytics_version: str = "1"
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = ""
     openrouter_http_referer: str = ""
