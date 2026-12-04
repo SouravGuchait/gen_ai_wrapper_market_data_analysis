@@ -11,6 +11,7 @@ from app.retrieval.exceptions import RetrievalNotConfigured, UnsupportedEmbeddin
 from app.retrieval.ingestion import IngestionPipeline
 from app.retrieval.retrieval import HybridRetriever
 from app.retrieval.schemas import ChunkingConfig, EmbeddingConfig, FusionConfig
+from app.retrieval.service import ChunkRetriever
 from app.retrieval.vector_store import PineconeIndexAdapter, PineconeVectorStore, _async_op
 
 
@@ -20,7 +21,7 @@ class AsyncCloser(Protocol):
 
 @dataclass
 class RetrievalResources:
-    retriever: HybridRetriever
+    retriever: ChunkRetriever
     pipeline: IngestionPipeline
     closers: tuple[AsyncCloser, ...]
 

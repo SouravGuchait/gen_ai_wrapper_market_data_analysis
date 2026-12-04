@@ -2,10 +2,11 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import ClassVar, Literal, Self
+from typing import ClassVar, Literal, Protocol, Self
 
 import httpx
 from langsmith import traceable
@@ -492,6 +493,16 @@ def _drop_token(inputs: dict[str, object]) -> dict[str, object]:
     return hidden
 
 
+class AnalyticsPageCache(Protocol):
+    def key(self, user_id: str, call: SelectedToolCall) -> str: ...
+
+    def flight(self, key: str) -> AbstractAsyncContextManager[None]: ...
+
+    async def read(self, key: str, user_id: str) -> ToolResult | None: ...
+
+    async def write(self, key: str, user_id: str, result: ToolResult, compute_ms: int) -> None: ...
+
+
 class DjangoAnalyticsExecutor:
     """Validate one tool call and perform the matching Django GET."""
 
@@ -500,10 +511,12 @@ class DjangoAnalyticsExecutor:
         client: DjangoClient,
         catalog: AnalyticsToolCatalog,
         pipeline: GuardrailPipeline,
+        response_cache: AnalyticsPageCache | None = None,
     ) -> None:
         self._client = client
         self._catalog = catalog
         self._pipeline = pipeline
+        self._response_cache = response_cache
 
     def arg_models(self) -> tuple[type[BaseModel], ...]:
         return self._catalog.arg_models()
@@ -533,6 +546,30 @@ class DjangoAnalyticsExecutor:
             raise GuardrailBlocked(verdict.threat_category or CODE_EXFILTRATION)
 
     async def _fetch(self, approved: _ApprovedCall) -> ToolResult:
+        cache = self._response_cache
+        if cache is None:
+            return await self._live(approved)
+        call = SelectedToolCall(name=approved.tool.name, arguments=_cache_arguments(approved.args))
+        key = cache.key(approved.user_id, call)
+        async with cache.flight(key):
+            return await self._cached(cache, key, approved)
+
+    async def _cached(
+        self,
+        cache: AnalyticsPageCache,
+        key: str,
+        approved: _ApprovedCall,
+    ) -> ToolResult:
+        cached = await cache.read(key, approved.user_id)
+        if cached is not None:
+            return cached
+        started = time.perf_counter()
+        result = await self._live(approved)
+        elapsed = int((time.perf_counter() - started) * 1000)
+        await cache.write(key, approved.user_id, result, elapsed)
+        return result
+
+    async def _live(self, approved: _ApprovedCall) -> ToolResult:
         path = approved.tool.endpoint(approved.args)
         params = approved.tool.parameters(approved.args)
         started = time.perf_counter()
@@ -573,6 +610,14 @@ class DjangoAnalyticsExecutor:
             )
         except DjangoAPIError as exc:
             raise transport_error(exc) from exc
+
+
+def _cache_arguments(args: BaseModel) -> dict[str, str | int | float | bool]:
+    values: dict[str, str | int | float | bool] = {}
+    for key, value in args.model_dump().items():
+        if isinstance(value, str | int | float | bool):
+            values[str(key)] = value
+    return values
 
 
 class DjangoEnvelope(BaseModel):

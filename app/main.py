@@ -11,6 +11,9 @@ from app.api.routes.chat import router as assistant_router
 from app.api.routes.health import router as health_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.rules import router as rules_router
+from app.cache.factory import open_cache
+from app.cache.memory import FailingCacheStore, MemoryCacheStore, NullCacheStore
+from app.cache.redis_store import RedisCacheStore
 from app.clients.django import DjangoClient
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -48,6 +51,10 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
             host_header=settings.django_api_host_header,
         )
     application.state.django_client = client
+    if getattr(application.state, "cache_store", None) is None:
+        store, metrics = open_cache(settings)
+        application.state.cache_store = store
+        application.state.cache_metrics = metrics
     logging.getLogger(__name__).info(
         "Application started", extra={"environment": settings.environment}
     )
@@ -55,6 +62,7 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         await client.aclose()
+        await _close_cache(application)
         await _close_llm_provider(application)
         await _close_retrieval_resources(application)
         await _close_rule_resources(application)
@@ -106,6 +114,12 @@ async def handle_llm_error(_request: Request, exc: Exception) -> JSONResponse:
         status_code=status_code,
         content={"success": False, "data": None, "errors": [message]},
     )
+
+
+async def _close_cache(application: FastAPI) -> None:
+    store = getattr(application.state, "cache_store", None)
+    if isinstance(store, RedisCacheStore | NullCacheStore | MemoryCacheStore | FailingCacheStore):
+        await store.aclose()
 
 
 async def _close_llm_provider(application: FastAPI) -> None:

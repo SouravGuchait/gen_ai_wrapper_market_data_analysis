@@ -5,6 +5,8 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import ValidationError
 
+from app.cache.factory import load_cache
+from app.cache.retrieval import CachingRetriever, RetrievalIdentity
 from app.clients.django import DjangoAPIError, DjangoClient
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
@@ -14,7 +16,7 @@ from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.llm.rate_limit import RateLimiter
 from app.retrieval.exceptions import RetrievalError, RetrievalNotConfigured
 from app.retrieval.factory import RetrievalResources, create_retrieval_resources
-from app.retrieval.retrieval import HybridRetriever
+from app.retrieval.service import ChunkRetriever
 from app.rules.factory import RuleRuntimeCache
 from app.rules.history import DjangoRuleHistory
 from app.rules.interpreter import RuleInterpreterService
@@ -124,8 +126,34 @@ async def get_retrieval_resources(request: Request) -> RetrievalResources:
             read_request_id(request),
         )
         raise
+    resources.retriever = _cached_retriever(request, resources.retriever)
     request.app.state.retrieval_resources = resources
     return resources
+
+
+def _cached_retriever(request: Request, retriever: ChunkRetriever) -> ChunkRetriever:
+    store, metrics = load_cache(request)
+    if not store.enabled:
+        return retriever
+    settings = get_settings()
+    identity = RetrievalIdentity(
+        embedding_model_id=settings.embedding_model_id,
+        sparse_model_id=settings.sparse_embedding_model_id,
+        index_name=settings.pinecone_index_name,
+        namespace=settings.pinecone_namespace,
+        knowledge_version=settings.cache_knowledge_version,
+        dense_top_k=settings.rag_dense_top_k,
+        sparse_top_k=settings.rag_sparse_top_k,
+        final_top_k=settings.rag_final_top_k,
+        rrf_k=settings.rag_rrf_k,
+    )
+    return CachingRetriever(
+        retriever,
+        store,
+        identity,
+        settings.cache_retrieval_ttl_seconds,
+        metrics,
+    )
 
 
 def require_django_staff(
@@ -147,7 +175,7 @@ class RagQueryBundle:
     limiter: RateLimiter
 
 
-async def get_chat_retriever(request: Request) -> HybridRetriever | None:
+async def get_chat_retriever(request: Request) -> ChunkRetriever | None:
     try:
         return await get_optional_retriever(request)
     except RetrievalError:
@@ -155,7 +183,7 @@ async def get_chat_retriever(request: Request) -> HybridRetriever | None:
         return None
 
 
-async def get_optional_retriever(request: Request) -> HybridRetriever | None:
+async def get_optional_retriever(request: Request) -> ChunkRetriever | None:
     try:
         resources = await get_retrieval_resources(request)
     except RetrievalNotConfigured:
@@ -169,7 +197,7 @@ class AnalyticsBundle:
     provider: OpenAICompatibleProvider
     limiter: RateLimiter
     client: DjangoClient
-    retriever: HybridRetriever | None
+    retriever: ChunkRetriever | None
 
 
 def get_analytics_bundle(
@@ -177,7 +205,7 @@ def get_analytics_bundle(
     provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
     limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
     client: Annotated[DjangoClient, Depends(get_django_client)],
-    retriever: Annotated[HybridRetriever | None, Depends(get_optional_retriever)],
+    retriever: Annotated[ChunkRetriever | None, Depends(get_optional_retriever)],
 ) -> AnalyticsBundle:
     return AnalyticsBundle(
         user=user,
@@ -193,7 +221,7 @@ class ChatBundle:
     user: DjangoAuthMe
     provider: OpenAICompatibleProvider
     limiter: RateLimiter
-    retriever: HybridRetriever | None
+    retriever: ChunkRetriever | None
     client: DjangoClient
 
 
@@ -201,7 +229,7 @@ def get_chat_bundle(
     user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
     provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
     limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
-    retriever: Annotated[HybridRetriever | None, Depends(get_chat_retriever)],
+    retriever: Annotated[ChunkRetriever | None, Depends(get_chat_retriever)],
     client: Annotated[DjangoClient, Depends(get_django_client)],
 ) -> ChatBundle:
     return ChatBundle(
