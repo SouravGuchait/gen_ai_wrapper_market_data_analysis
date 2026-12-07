@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -23,6 +23,7 @@ from app.cache.workflow import AssistanceWorkflow
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.model_config import generation_config
+from app.mcp.factory import open_mysql_fallback
 from app.retrieval.access import PUBLIC_SCOPE, STAFF_SCOPE
 from app.retrieval.service import RagAnswerConfig
 from app.schemas.analytics import AnalyticsAnswer, AnalyticsEnvelope
@@ -109,7 +110,7 @@ def _documentation_done(
     request: Request,
     bundle: ChatBundle,
     settings: Settings,
-) -> Callable[[], Awaitable[tuple[str, BaseModel]]]:
+) -> Callable[[], Coroutine[None, None, tuple[str, BaseModel]]]:
     async def load() -> tuple[str, BaseModel]:
         answer = await complete_chat(payload, request, bundle, settings)
         return answer.response.text, envelope(answer)
@@ -122,7 +123,7 @@ def _workflow_done(
     request: Request,
     bundle: ChatBundle,
     settings: Settings,
-) -> Callable[[], Awaitable[tuple[str, BaseModel]]]:
+) -> Callable[[], Coroutine[None, None, tuple[str, BaseModel]]]:
     async def load() -> tuple[str, BaseModel]:
         answer = await _workflow(payload, request, bundle, settings)
         return answer.response.text, envelope(answer)
@@ -135,7 +136,7 @@ def _figures(
     request: Request,
     bundle: ChatBundle,
     settings: Settings,
-) -> Callable[[], Awaitable[tuple[str, BaseModel]]]:
+) -> Callable[[], Coroutine[None, None, tuple[str, BaseModel]]]:
     async def load() -> tuple[str, BaseModel]:
         result = await figure_answer(payload, request, bundle, settings)
         return result.answer, AnalyticsEnvelope(success=True, data=result)
@@ -171,6 +172,7 @@ async def figure_answer(
         AnalyticsReferenceLookup(bundle.retriever, pipeline),
         pipeline,
     )
+    assistant.mysql_fallback = open_mysql_fallback(request)
     return await assistant.answer(
         AnalyticsRequest(
             message=payload.message,

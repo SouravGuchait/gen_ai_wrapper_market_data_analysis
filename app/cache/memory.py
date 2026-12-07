@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from app.cache.metrics import CacheMetrics
@@ -65,7 +65,7 @@ class MemoryCacheStore:
         self._values.clear()
 
     @asynccontextmanager
-    async def _flight(self, key: str) -> AsyncIterator[None]:
+    async def _flight(self, key: str) -> AsyncGenerator[None]:
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
@@ -104,7 +104,7 @@ class FailingCacheStore:
         return None
 
     @asynccontextmanager
-    async def _flight(self, key: str) -> AsyncIterator[None]:
+    async def _flight(self, key: str) -> AsyncGenerator[None]:
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
@@ -114,5 +114,5 @@ class FailingCacheStore:
 
 
 @asynccontextmanager
-async def _open() -> AsyncIterator[None]:
+async def _open() -> AsyncGenerator[None]:
     yield

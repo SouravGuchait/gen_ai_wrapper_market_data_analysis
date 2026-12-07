@@ -9,6 +9,7 @@ from app.cache.factory import load_cache
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.model_config import generation_config
+from app.mcp.factory import open_mysql_fallback
 from app.schemas.analytics import AnalyticsEnvelope
 from app.schemas.assistant import ChatRequest
 from app.security.pipeline import GuardrailPipeline
@@ -51,13 +52,15 @@ def _assistant(bundle: AnalyticsBundle, settings: Settings, request: Request) ->
     pipeline = GuardrailPipeline(settings.max_prompt_chars)
     store, metrics = load_cache(request)
     executor = build_executor(bundle.client, settings, pipeline, store, metrics)
-    return AnalyticsAssistant(
+    assistant = AnalyticsAssistant(
         bundle.provider,
         bundle.limiter,
         executor,
         AnalyticsReferenceLookup(bundle.retriever, pipeline),
         pipeline,
     )
+    assistant.mysql_fallback = open_mysql_fallback(request)
+    return assistant
 
 
 def _bearer_token(request: Request) -> str:

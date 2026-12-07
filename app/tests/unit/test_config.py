@@ -23,6 +23,8 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.max_workflow_steps == 16
     assert settings.max_tool_executions == 3
     assert settings.redis_url == ""
+    assert settings.mysql_mcp_enabled is False
+    assert settings.mysql_mcp_approved_schema == ""
 
 
 def test_settings_reject_port_outside_range() -> None:

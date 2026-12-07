@@ -75,6 +75,23 @@ class Settings(BaseSettings):
     cache_prompt_version: str = ""
     cache_knowledge_version: str = "1"
     cache_analytics_version: str = "1"
+    mysql_mcp_enabled: bool = False
+    mysql_mcp_url: str = ""
+    mysql_mcp_listen_host: str = "127.0.0.1"
+    mysql_mcp_listen_port: int = Field(default=8765, ge=1, le=65535)
+    mysql_mcp_host: str = ""
+    mysql_mcp_port: int = Field(default=3306, ge=1, le=65535)
+    mysql_mcp_user: str = ""
+    mysql_mcp_password: SecretStr = SecretStr("")
+    mysql_mcp_database: str = ""
+    mysql_mcp_query_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    mysql_mcp_max_rows: int = Field(default=100, ge=1, le=1000)
+    mysql_mcp_max_response_bytes: int = Field(default=65536, ge=256, le=1_048_576)
+    mysql_mcp_max_query_chars: int = Field(default=2000, ge=40, le=8000)
+    mysql_mcp_max_joins: int = Field(default=3, ge=0, le=8)
+    mysql_mcp_approval_ttl_seconds: int = Field(default=600, ge=30, le=86_400)
+    mysql_mcp_approval_db_path: str = "logs/mysql_approvals.sqlite"
+    mysql_mcp_approved_schema: str = ""
     openrouter_api_key: SecretStr = SecretStr("")
     openrouter_base_url: str = ""
     openrouter_http_referer: str = ""

@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from langgraph.checkpoint.redis.aio import AsyncRedisSaver
@@ -16,13 +16,13 @@ class RedisCheckpointStore:
         return self._redis_url
 
     @asynccontextmanager
-    async def open(self) -> AsyncIterator[AsyncRedisSaver]:
+    async def open(self) -> AsyncGenerator[AsyncRedisSaver]:
         async with open_redis_saver(self.require_url()) as saver:
             yield saver
 
 
 @asynccontextmanager
-async def open_redis_saver(redis_url: str) -> AsyncIterator[AsyncRedisSaver]:
+async def open_redis_saver(redis_url: str) -> AsyncGenerator[AsyncRedisSaver]:
     async with AsyncRedisSaver.from_conn_string(redis_url) as saver:
         await saver.asetup()
         yield saver

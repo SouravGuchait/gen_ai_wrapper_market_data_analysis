@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes.analytics import router as analytics_router
 from app.api.routes.chat import router as assistant_router
 from app.api.routes.health import router as health_router
+from app.api.routes.mysql import router as mysql_router
 from app.api.routes.rag import router as rag_router
 from app.api.routes.rules import router as rules_router
 from app.cache.factory import open_cache
@@ -21,6 +22,8 @@ from app.core.request_id import RequestIDMiddleware
 from app.llm.exceptions import LLMError
 from app.llm.http import http_error
 from app.llm.providers.openai_compatible import OpenAICompatibleProvider
+from app.mcp.exceptions import MysqlFallbackError
+from app.mcp.http import mysql_http_error
 from app.retrieval.exceptions import RetrievalError
 from app.retrieval.factory import RetrievalResources
 from app.retrieval.http import retrieval_http_error
@@ -32,7 +35,7 @@ from app.tools.errors import AnalyticsUpstreamError
 
 
 @asynccontextmanager
-async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(application: FastAPI) -> AsyncGenerator[None]:
     settings = get_settings()
     # Match Django: /var/log/... is for containers; local/CI may lack permission.
     configure_logging(
@@ -68,6 +71,9 @@ async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
         await _close_rule_resources(application)
 
 
+PREFIX = "/api/v1"
+
+
 def create_app() -> FastAPI:
     application = FastAPI(title="Market Data AI Service", lifespan=lifespan)
     application.add_middleware(RequestIDMiddleware)
@@ -76,11 +82,13 @@ def create_app() -> FastAPI:
     application.add_exception_handler(RetrievalError, handle_retrieval_error)
     application.add_exception_handler(RuleError, handle_rule_error)
     application.add_exception_handler(AnalyticsUpstreamError, handle_analytics_upstream)
+    application.add_exception_handler(MysqlFallbackError, handle_mysql_error)
     application.include_router(health_router)
-    application.include_router(assistant_router, prefix="/api/v1")
-    application.include_router(analytics_router, prefix="/api/v1")
-    application.include_router(rag_router, prefix="/api/v1")
-    application.include_router(rules_router, prefix="/api/v1")
+    application.include_router(assistant_router, prefix=PREFIX)
+    application.include_router(analytics_router, prefix=PREFIX)
+    application.include_router(rag_router, prefix=PREFIX)
+    application.include_router(rules_router, prefix=PREFIX)
+    application.include_router(mysql_router, prefix=PREFIX)
     return application
 
 
@@ -102,6 +110,15 @@ async def handle_analytics_upstream(_request: Request, exc: Exception) -> JSONRe
         status_code=error.status_code,
         content={"success": False, "data": None, "errors": [error.message]},
         headers=headers,
+    )
+
+
+async def handle_mysql_error(_request: Request, exc: Exception) -> JSONResponse:
+    error = exc if isinstance(exc, MysqlFallbackError) else MysqlFallbackError("failed", "failed")
+    status_code, message = mysql_http_error(error)
+    return JSONResponse(
+        status_code=status_code,
+        content={"success": False, "data": None, "errors": [message]},
     )
 
 

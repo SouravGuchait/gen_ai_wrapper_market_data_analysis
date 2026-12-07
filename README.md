@@ -174,6 +174,20 @@ After authenticated user, chat classifies the question:
 
 Cache keys are hashes. They include scope, prompt or knowledge version, and, for analytics, the Django user id. TTLs are `CACHE_ANSWER_TTL_SECONDS`, `CACHE_RETRIEVAL_TTL_SECONDS`, `CACHE_ANALYTICS_TTL_SECONDS`, and `CACHE_CONVERSATION_TTL_SECONDS`. A Redis timeout or connection error is a cache miss. The assistant still answers. Logs record the route, the user id from `/api/v1/auth/me/`, and hit or miss. They do not record the cached text.
 
+## Read-only MySQL MCP fallback
+
+`MYSQL_MCP_ENABLED` defaults to false. Supported analytics questions still use Django and do not call MySQL. When Django has no tool for the question and the fallback is enabled, the assistant drafts one SELECT against `MYSQL_MCP_APPROVED_SCHEMA`, validates it with sqlglot, and waits. Nothing runs until the caller approves that exact SQL.
+
+The MCP process is `python -m app.mcp`. It listens on `127.0.0.1` and exposes one tool, `mysql_query`, with `query` and `params`. FastAPI calls that tool through `langchain-mcp-adapters` only after approval. The model does not receive the tool. The database account is `MYSQL_MCP_USER`, select-only, and is not Django's application user. User-owned tables stay out of the catalog. A view marked `ownership=user` must filter `user_column = :requester_user_id`, and that value comes from `GET /api/v1/auth/me/`.
+
+Approval routes, all with the same Bearer token:
+
+- `GET /api/v1/mysql/approvals/{approval_id}`
+- `POST /api/v1/mysql/approvals/{approval_id}/approve`
+- `POST /api/v1/mysql/approvals/{approval_id}/reject`
+
+Approvals expire after `MYSQL_MCP_APPROVAL_TTL_SECONDS` and are stored in `MYSQL_MCP_APPROVAL_DB_PATH`. A changed SQL text invalidates the approval. The approved response keeps `columns` and `rows` for the table. The answer text does not repeat those cells. Row and byte limits are reported when the result is cut short. Logs record the user id from `/api/v1/auth/me/`, the query hash, and the approval id. They do not record the SQL text, the bearer token, or result cells.
+
 ## Security guardrails
 
 Chat, analytics, and RAG share `GuardrailPipeline` in

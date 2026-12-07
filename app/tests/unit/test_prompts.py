@@ -5,6 +5,7 @@ from app.prompts.ai_assistant import AI_ASSISTANT
 from app.prompts.analytics import ANALYTICS_EXPLAIN, ANALYTICS_TOOLS
 from app.prompts.assistance_intent import ASSISTANCE_INTENT
 from app.prompts.intent_classifier import INTENT_CLASSIFIER
+from app.prompts.mysql_fallback import MYSQL_SQL_DRAFT
 from app.prompts.project_overview import PROJECT_OVERVIEW
 from app.prompts.rag import GROUNDED_RAG
 from app.prompts.registry import UNTRUSTED_USER_TEXT, render_prompt
@@ -20,6 +21,7 @@ _PROMPTS = (
     GROUNDED_RAG,
     ANALYTICS_TOOLS,
     ANALYTICS_EXPLAIN,
+    MYSQL_SQL_DRAFT,
 )
 
 
@@ -35,6 +37,7 @@ def test_prompt_registry_tracks_versions_and_security_rules() -> None:
         "grounded_rag_v4",
         "analytics_tools_v7",
         "analytics_explain_v6",
+        "mysql_sql_draft_v1",
     ]
     for prompt in _PROMPTS:
         assert prompt.name != ""
