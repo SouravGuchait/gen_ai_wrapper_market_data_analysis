@@ -811,7 +811,7 @@ def _optional_aware(value: str) -> datetime | None:
     if value == "":
         return None
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("start and end must be timezone-aware ISO-8601 datetimes") from exc
     if parsed.tzinfo is None:
