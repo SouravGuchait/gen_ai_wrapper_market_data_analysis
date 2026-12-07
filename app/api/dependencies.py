@@ -219,25 +219,29 @@ def get_analytics_bundle(
 @dataclass
 class ChatBundle:
     user: DjangoAuthMe
-    provider: OpenAICompatibleProvider
     limiter: RateLimiter
     retriever: ChunkRetriever | None
     client: DjangoClient
+    request: Request
+
+    @property
+    def provider(self) -> OpenAICompatibleProvider:
+        return get_llm_provider(self.request)
 
 
 def get_chat_bundle(
+    request: Request,
     user: Annotated[DjangoAuthMe, Depends(get_current_django_user)],
-    provider: Annotated[OpenAICompatibleProvider, Depends(get_llm_provider)],
     limiter: Annotated[RateLimiter, Depends(get_llm_rate_limiter)],
     retriever: Annotated[ChunkRetriever | None, Depends(get_chat_retriever)],
     client: Annotated[DjangoClient, Depends(get_django_client)],
 ) -> ChatBundle:
     return ChatBundle(
         user=user,
-        provider=provider,
         limiter=limiter,
         retriever=retriever,
         client=client,
+        request=request,
     )
 
 

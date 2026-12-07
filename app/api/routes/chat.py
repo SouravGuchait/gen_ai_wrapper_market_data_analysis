@@ -23,6 +23,7 @@ from app.cache.workflow import AssistanceWorkflow
 from app.core.config import Settings, get_settings
 from app.core.request_id import read_request_id
 from app.llm.model_config import generation_config
+from app.llm.providers.openai_compatible import OpenAICompatibleProvider
 from app.mcp.factory import open_mysql_fallback
 from app.retrieval.access import PUBLIC_SCOPE, STAFF_SCOPE
 from app.retrieval.service import RagAnswerConfig
@@ -209,16 +210,21 @@ def _context(
     bundle: ChatBundle,
     settings: Settings,
 ) -> TurnContext:
-    del settings
     scope = STAFF_SCOPE if bundle.user.has_staff_access() else PUBLIC_SCOPE
+    provider_name = settings.llm_provider
+    model_id = settings.llm_model_id
+    current = getattr(request.app.state, "llm_provider", None)
+    if isinstance(current, OpenAICompatibleProvider):
+        provider_name = current.provider_name
+        model_id = current.model_id
     return TurnContext(
         message=payload.message,
         conversation_id=payload.conversation_id or "",
         request_id=read_request_id(request),
         user_id=audit_user_id(bundle.user),
         access_scope=scope,
-        provider=bundle.provider.provider_name,
-        model=bundle.provider.model_id,
+        provider=provider_name,
+        model=model_id,
     )
 
 

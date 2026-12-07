@@ -167,7 +167,7 @@ The graph classes are the orchestration layer on top of those services. A mixed 
 
 After authenticated user, chat classifies the question:
 
-- A stable definition such as "What is an SMA?" uses a curated answer or the exact-answer cache and does not call the model again.
+- A stable definition such as "What is an SMA?" returns the curated answer without opening the LLM provider. A repeated FAQ answer comes from the exact-answer cache.
 - A documentation question retrieves approved chunks, then caches that answer. A later identical question skips Pinecone.
 - A live figure such as "Show AAPL's latest bollinger bands." calls Django. A cached page is returned only when the user, the arguments, and the analytics TTL still match.
 - A mixed question such as a comparison across instruments runs the assistance workflow.
