@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import pytest
@@ -342,7 +342,7 @@ def test_redis_checkpoint_store_opens_the_configured_url(monkeypatch: pytest.Mon
             seen["setup"] = True
 
     @asynccontextmanager
-    async def _open(redis_url: str) -> AsyncIterator[_Saver]:
+    async def _open(redis_url: str) -> AsyncGenerator[_Saver]:
         seen["url"] = redis_url
         yield _Saver()
         await _Saver().asetup()

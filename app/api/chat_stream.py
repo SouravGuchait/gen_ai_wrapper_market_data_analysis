@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 
 from pydantic import BaseModel, ConfigDict
 
@@ -12,6 +13,9 @@ from app.llm.http import http_error
 from app.schemas.assistant import ChatData, ChatEnvelope
 from app.security.exceptions import BLOCKED_REASON, GuardrailBlocked
 from app.tools.errors import AnalyticsUpstreamError
+
+_KEEPALIVE_SECONDS = 10.0
+_KEEPALIVE = ": keepalive\n\n"
 
 
 class StreamText(BaseModel):
@@ -70,28 +74,67 @@ async def chat_frames(load: Callable[[], Awaitable[ChatAnswer]]) -> AsyncIterato
 
 
 async def guarded_events(
-    load: Callable[[], Awaitable[tuple[str, BaseModel]]],
+    load: Callable[[], Coroutine[None, None, tuple[str, BaseModel]]],
     thoughts: tuple[str, ...] = (),
 ) -> AsyncIterator[str]:
-    opening = thoughts or ("Checking the question against the safety rules.",)
-    for line in opening:
+    for line in _opening(thoughts):
         yield _frame("status", StreamText(text=line))
-    try:
-        text, done = await load()
-    except GuardrailBlocked:
-        yield _frame("error", StreamFailure(message=BLOCKED_REASON, status_code=400))
+    task = asyncio.create_task(load())
+    async for comment in _keepalive(task):
+        yield comment
+    failure = _failure_frame(task)
+    if failure is not None:
+        yield failure
         return
-    except LLMError as exc:
-        status_code, message = http_error(exc)
-        yield _frame("error", StreamFailure(message=message, status_code=status_code))
-        return
-    except AnalyticsUpstreamError as exc:
-        yield _frame("error", StreamFailure(message=exc.message, status_code=exc.status_code))
-        return
-    yield _frame("status", StreamText(text="Writing the answer from what I found."))
-    for piece in text_chunks(text):
-        yield _frame("token", StreamText(text=piece))
-    yield f"event: done\ndata: {done.model_dump_json()}\n\n"
+    text, done = task.result()
+    for frame in _answer_frames(text, done):
+        yield frame
+
+
+def _opening(thoughts: tuple[str, ...]) -> tuple[str, ...]:
+    if thoughts:
+        return thoughts
+    return ("Checking the question against the safety rules.",)
+
+
+async def _keepalive(task: asyncio.Task[tuple[str, BaseModel]]) -> AsyncIterator[str]:
+    while not task.done():
+        await asyncio.wait({task}, timeout=_KEEPALIVE_SECONDS)
+        if task.done():
+            return
+        yield _KEEPALIVE
+
+
+def _failure_frame(task: asyncio.Task[tuple[str, BaseModel]]) -> str | None:
+    error = task.exception()
+    if error is None:
+        return None
+    payload = _failure_payload(error)
+    if payload is None:
+        raise error
+    status_code, message = payload
+    return _frame("error", StreamFailure(message=message, status_code=status_code))
+
+
+def _failure_payload(error: BaseException) -> tuple[int, str] | None:
+    if isinstance(error, GuardrailBlocked):
+        return 400, BLOCKED_REASON
+    if isinstance(error, LLMError):
+        return http_error(error)
+    return _upstream_failure(error)
+
+
+def _upstream_failure(error: BaseException) -> tuple[int, str] | None:
+    if isinstance(error, AnalyticsUpstreamError):
+        return error.status_code, error.message
+    return None
+
+
+def _answer_frames(text: str, done: BaseModel) -> tuple[str, ...]:
+    frames = [_frame("status", StreamText(text="Writing the answer from what I found."))]
+    frames.extend(_frame("token", StreamText(text=piece)) for piece in text_chunks(text))
+    frames.append(f"event: done\ndata: {done.model_dump_json()}\n\n")
+    return tuple(frames)
 
 
 def _frame(event: str, payload: StreamText | StreamFailure) -> str:

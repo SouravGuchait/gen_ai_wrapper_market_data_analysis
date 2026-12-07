@@ -8,6 +8,12 @@ GENERAL = "general"
 
 _DEFINITION_PREFIXES = ("what is ", "what's ", "whats ", "define ", "explain ")
 _DOC_MARKERS = ("formula", "documentation", "which ", "project use", "does the project")
+_INDICATOR_MARKERS = (
+    " volume indicator",
+    " price action",
+    " price-action",
+    " statistical indicator",
+)
 
 
 class RequestClassifier:
@@ -16,7 +22,9 @@ class RequestClassifier:
     def classify(self, message: str) -> str:
         lowered = message.lower().strip()
         route = GENERAL
-        if _is_mixed(lowered):
+        if _needs_live_indicator(lowered):
+            route = LIVE_ANALYTICS
+        elif _is_mixed(lowered):
             route = MIXED
         elif asks_for_figures(message):
             route = LIVE_ANALYTICS
@@ -25,6 +33,13 @@ class RequestClassifier:
         elif _is_documentation(lowered):
             route = DOCUMENTATION
         return route
+
+
+def _needs_live_indicator(lowered: str) -> bool:
+    if lowered.startswith(_DEFINITION_PREFIXES):
+        return False
+    padded = f" {lowered} "
+    return any(marker in padded for marker in _INDICATOR_MARKERS)
 
 
 def _is_mixed(lowered: str) -> bool:

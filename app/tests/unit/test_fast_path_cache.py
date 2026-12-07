@@ -136,6 +136,7 @@ def test_fast_path_classification_matches_the_four_examples() -> None:
     assert classifier.classify(_BANDS) == LIVE_ANALYTICS
     assert classifier.classify(_COMPARE) == MIXED
     assert classifier.classify(_GENERAL) == GENERAL
+    assert classifier.classify("Show the volume indicator for ACME") == LIVE_ANALYTICS
 
 
 def test_exact_answer_miss_then_hit_skips_the_model() -> None:

@@ -98,6 +98,25 @@ services:
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
       LANGCHAIN_PROJECT: ${LANGCHAIN_PROJECT:-}
+      MYSQL_MCP_ENABLED: ${MYSQL_MCP_ENABLED:-false}
+      # 127.0.0.1 inside this container is not the MCP process. The sidecar publishes the tool.
+      MYSQL_MCP_URL: http://mysql-mcp:8765/mcp
+      MYSQL_MCP_LISTEN_HOST: ${MYSQL_MCP_LISTEN_HOST:-127.0.0.1}
+      MYSQL_MCP_LISTEN_PORT: ${MYSQL_MCP_LISTEN_PORT:-8765}
+      MYSQL_MCP_HOST: host.docker.internal
+      # The database container publishes 3307 on the host. 3306 is closed there.
+      MYSQL_MCP_PORT: "3307"
+      MYSQL_MCP_USER: ${MYSQL_MCP_USER:-}
+      MYSQL_MCP_PASSWORD: ${MYSQL_MCP_PASSWORD:-}
+      MYSQL_MCP_DATABASE: ${MYSQL_MCP_DATABASE:-}
+      MYSQL_MCP_QUERY_TIMEOUT_SECONDS: ${MYSQL_MCP_QUERY_TIMEOUT_SECONDS:-5}
+      MYSQL_MCP_MAX_ROWS: ${MYSQL_MCP_MAX_ROWS:-100}
+      MYSQL_MCP_MAX_RESPONSE_BYTES: ${MYSQL_MCP_MAX_RESPONSE_BYTES:-65536}
+      MYSQL_MCP_MAX_QUERY_CHARS: ${MYSQL_MCP_MAX_QUERY_CHARS:-2000}
+      MYSQL_MCP_MAX_JOINS: ${MYSQL_MCP_MAX_JOINS:-3}
+      MYSQL_MCP_APPROVAL_TTL_SECONDS: ${MYSQL_MCP_APPROVAL_TTL_SECONDS:-600}
+      MYSQL_MCP_APPROVAL_DB_PATH: ${MYSQL_MCP_APPROVAL_DB_PATH:-logs/mysql_approvals.sqlite}
+      MYSQL_MCP_APPROVED_SCHEMA: ${MYSQL_MCP_APPROVED_SCHEMA:-}
     ports:
       - "8002:8002"
     extra_hosts:
@@ -105,6 +124,36 @@ services:
     volumes:
       - .:/app
       - ./logs:/var/log/ai
+    depends_on:
+      - mysql-mcp
+
+  mysql-mcp:
+    image: market_data_analysis-agentic-ai:web
+    container_name: market_data_analysis-mysql-mcp
+    restart: unless-stopped
+    command:
+      - python
+      - -m
+      - app.mcp
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MYSQL_MCP_LISTEN_HOST: 0.0.0.0
+      MYSQL_MCP_LISTEN_PORT: "8765"
+      MYSQL_MCP_HOST: host.docker.internal
+      MYSQL_MCP_PORT: "3307"
+      MYSQL_MCP_USER: ${MYSQL_MCP_USER:-}
+      MYSQL_MCP_PASSWORD: ${MYSQL_MCP_PASSWORD:-}
+      MYSQL_MCP_DATABASE: ${MYSQL_MCP_DATABASE:-}
+      MYSQL_MCP_QUERY_TIMEOUT_SECONDS: ${MYSQL_MCP_QUERY_TIMEOUT_SECONDS:-5}
+      MYSQL_MCP_MAX_ROWS: ${MYSQL_MCP_MAX_ROWS:-100}
+      MYSQL_MCP_MAX_RESPONSE_BYTES: ${MYSQL_MCP_MAX_RESPONSE_BYTES:-65536}
+      MYSQL_MCP_MAX_QUERY_CHARS: ${MYSQL_MCP_MAX_QUERY_CHARS:-2000}
+      MYSQL_MCP_MAX_JOINS: ${MYSQL_MCP_MAX_JOINS:-3}
+      MYSQL_MCP_APPROVED_SCHEMA: ${MYSQL_MCP_APPROVED_SCHEMA:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - .:/app
 
   playground:
     profiles: ["playground"]

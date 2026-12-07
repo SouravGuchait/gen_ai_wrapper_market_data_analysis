@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.llm.exceptions import LocalRateLimitError
 from app.llm.rate_limit import RateLimiter
 from app.llm.schemas import GenerationConfig, LLMRequest, LLMResponse, SelectedToolCall
+from app.mcp.ports import FallbackRequest, MysqlAnalyticsFallback
 from app.prompts.analytics import ANALYTICS_EXPLAIN, ANALYTICS_TOOLS
 from app.prompts.registry import render_prompt
 from app.retrieval.access import PUBLIC_SCOPE
@@ -178,6 +179,7 @@ class AnalyticsAssistant:
         self._references = references
         self._pipeline = pipeline
         self._portfolio_names: dict[str, str] = {}
+        self.mysql_fallback: MysqlAnalyticsFallback | None = None
 
     @traceable(name="analytics_assistant", run_type="chain", process_inputs=_redact_request)
     async def answer(self, request: AnalyticsRequest) -> AnalyticsAnswer:
@@ -258,12 +260,22 @@ class AnalyticsAssistant:
         request: AnalyticsRequest,
     ) -> AnalyticsAnswer:
         if _unsupported_question(message):
-            return _direct(request, "unsupported", "unsupported", _UNSUPPORTED)
+            return await self._unsupported_answer(request, message)
         if notes.text == "":
             return _direct(request, "conceptual", "completed", _NO_GUIDE)
         payload = self._pipeline.sandbox_reference(notes.text).text
         answer = await self._explain_text(message, payload, request)
         return _direct(request, "conceptual", "completed", answer)
+
+    async def _unsupported_answer(
+        self,
+        request: AnalyticsRequest,
+        message: str,
+    ) -> AnalyticsAnswer:
+        fallback = self.mysql_fallback
+        if fallback is None:
+            return _direct(request, "unsupported", "unsupported", _UNSUPPORTED)
+        return await fallback.propose(_fallback_request(request, message))
 
     async def _run_calls(
         self,
@@ -395,6 +407,16 @@ def _opened_candles(call: SelectedToolCall) -> SelectedToolCall | None:
 
 def _asks_for_recent_calendar_span(message: str) -> bool:
     return _LAST_DAYS.search(message) is not None and _ISO_DAY.search(message) is None
+
+
+def _fallback_request(request: AnalyticsRequest, message: str) -> FallbackRequest:
+    return FallbackRequest(
+        message=message,
+        config=request.config,
+        conversation_id=request.conversation_id,
+        request_id=request.request_id,
+        user_id=request.user_id,
+    )
 
 
 def _unsupported_question(message: str) -> bool:

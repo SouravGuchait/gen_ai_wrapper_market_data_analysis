@@ -2,6 +2,8 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.mysql import MysqlApprovalSummary
+
 
 class AnalyticsSource(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -53,7 +55,14 @@ class AnalyticsAnswer(BaseModel):
     intent: Literal["conceptual", "analytics", "comparison", "unsupported"]
     data: AnalyticsData
     sources: list[AnalyticsSource] = Field(default_factory=list)
-    status: Literal["completed", "clarification_required", "unsupported", "failed"]
+    status: Literal[
+        "completed",
+        "clarification_required",
+        "unsupported",
+        "failed",
+        "approval_required",
+    ]
+    mysql_approval: MysqlApprovalSummary | None = None
 
 
 class AnalyticsEnvelope(BaseModel):

@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 import redis.asyncio as aioredis
@@ -54,7 +54,7 @@ class RedisCacheStore:
         await self._client.aclose()
 
     @asynccontextmanager
-    async def _flight(self, key: str) -> AsyncIterator[None]:
+    async def _flight(self, key: str) -> AsyncGenerator[None]:
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
