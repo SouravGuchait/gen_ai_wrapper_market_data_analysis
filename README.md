@@ -188,6 +188,8 @@ Approval routes, all with the same Bearer token:
 
 Approvals expire after `MYSQL_MCP_APPROVAL_TTL_SECONDS` and are stored in `MYSQL_MCP_APPROVAL_DB_PATH`. A changed SQL text invalidates the approval. The approved response keeps `columns` and `rows` for the table. The answer text does not repeat those cells. Row and byte limits are reported when the result is cut short. Logs record the user id from `/api/v1/auth/me/`, the query hash, and the approval id. They do not record the SQL text, the bearer token, or result cells.
 
+`.aws/market-data-ai-task-def.json` is the Fargate task for this image listens on 8002 and is the only container a target group should use. Container `mcp` listens on 127.0.0.1:8765 in the same task. The file has no API keys and no database password; add those in the console before creating the service. Console steps, the reporting view, the in-VPC portfolio seed, and the `market-data-task-role` S3 read policy are Part of market data cluster deployment.
+
 ## Security guardrails
 
 Chat, analytics, and RAG share `GuardrailPipeline` in
