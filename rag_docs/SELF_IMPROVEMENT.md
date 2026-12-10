@@ -1,5 +1,41 @@
 # Self-Improvement & Engineering Learning Log
 
+## 2026-12-11 05:00 IST — Keep the model switch in the env file
+
+- **Timestamp:** 2026-12-11 05:00 IST
+- **Feature/Task:** Remove the hardcoded OpenRouter defaults from `Settings` and Compose.
+- **Problems Encountered:** `llm_provider`, `llm_model_id`, and `openrouter_base_url` had been given OpenRouter defaults in code. Those fields are the switch, so a code default would ignore the env choice whenever the variable is omitted.
+- **Fixes Applied:** Restored the empty defaults. `.env.example` and `dev-ai.env` still name `openrouter` and `openrouter/free`.
+- **Key Takeaways:** `config.py` declares the fields. The env file selects the provider and model.
+- **Coding Standards Applied:** Model IDs and base URLs stay out of application defaults.
+- **Maintenance Considerations:** An empty `LLM_PROVIDER` means the provider is not configured. Health does not require it.
+- **Improvements Made:** Switching back to xAI is an env edit again.
+- **Future Improvements:** None.
+
+## 2026-12-11 04:55 IST — Default model placeholder is OpenRouter
+
+- **Timestamp:** 2026-12-11 04:55 IST
+- **Feature/Task:** Make the unset model placeholder OpenRouter `openrouter/free` in code, not only in the local env file.
+- **Problems Encountered:** Settings, Compose, and the notebook still defaulted the chat client to the xAI `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL_ID` placeholders.
+- **Fixes Applied:** `Settings.llm_provider` defaults to `openrouter`, `llm_model_id` to `openrouter/free`, and `openrouter_base_url` to `https://openrouter.ai/api/v1`. Compose uses the same fallbacks. The notebook client uses the OpenRouter key and base URL.
+- **Key Takeaways:** An empty Compose value overrides a Pydantic default, so the fallback has to be in the Compose substitution as well.
+- **Coding Standards Applied:** Defaults stay concrete. The API key is still read from the env file and is not hardcoded.
+- **Maintenance Considerations:** Setting `LLM_PROVIDER=xai` still selects the xAI key and base URL.
+- **Improvements Made:** A process with no model id now calls OpenRouter `openrouter/free`.
+- **Future Improvements:** None.
+
+## 2026-12-11 04:40 IST — Switch chat from Grok to OpenRouter
+
+- **Timestamp:** 2026-12-11 04:40 IST
+- **Feature/Task:** Stop using `grok-4.7` and send chat through OpenRouter `openrouter/free` with reasoning enabled.
+- **Problems Encountered:** `dev-ai.env` still set `LLM_PROVIDER=xai` and `LLM_MODEL_ID=grok-4.7`. The OpenRouter key and base URL were already present, but calls did not send `reasoning.enabled`.
+- **Fixes Applied:** Local env now selects OpenRouter and `openrouter/free`. The LangChain client sets `extra_body` reasoning only for that provider. `.env.example` and the README match that default.
+- **Key Takeaways:** The API key stays in `~/.config/env_vars/dev-ai.env`. Chat still has no stored history, so there is no prior `reasoning_details` payload to send back.
+- **Coding Standards Applied:** One provider factory, typed extra body, mocked provider tests, no secrets in the repo.
+- **Maintenance Considerations:** xAI remains a selectable provider. OpenRouter reasoning applies to chat, structured output, and tool calls on that client.
+- **Improvements Made:** Local runs use the OpenRouter key that was already in the env file.
+- **Future Improvements:** A conversation store would be required before assistant `reasoning_details` can be passed back on a later turn.
+
 ## 2026-12-11 03:50 IST — Append the AI high-level design
 
 - **Timestamp:** 2026-12-11 03:50 IST

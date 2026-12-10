@@ -22,9 +22,10 @@ Django. A protected chat endpoint accepts the Django access token as a Bearer to
 Chat, analytics, and RAG call the configured OpenAI-compatible provider after
 Django Bearer verification. Omitted provider token counts are stored as `0`.
 
-`LLM_PROVIDER` selects `xai` or `openrouter`. xAI uses `LLM_API_KEY`,
-`LLM_BASE_URL`, and `LLM_MODEL_ID`. OpenRouter uses `OPENROUTER_API_KEY`,
-`OPENROUTER_BASE_URL`, and the same `LLM_MODEL_ID`. Optional
+`LLM_PROVIDER` selects `openrouter` or `xai`. OpenRouter uses
+`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, and `LLM_MODEL_ID`. Those calls
+send `reasoning.enabled`. xAI uses `LLM_API_KEY`, `LLM_BASE_URL`, and the same
+`LLM_MODEL_ID`. Optional
 `OPENROUTER_HTTP_REFERER` and `OPENROUTER_APP_TITLE` are sent only when set.
 Changing provider is an environment change, not a code change. Model IDs and
 base URLs are not hardcoded.

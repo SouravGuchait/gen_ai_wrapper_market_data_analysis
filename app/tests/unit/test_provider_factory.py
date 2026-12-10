@@ -38,6 +38,7 @@ def test_xai_provider_initialization() -> None:
         assert provider.model_id == "configured-model"
         assert provider.base_url == "https://example.invalid/v1"
         assert provider.extra_headers == ()
+        assert provider._model.extra_body is None
         assert str(provider._model.openai_api_base).rstrip("/") == "https://example.invalid/v1"
         assert "xai-test-key" not in repr(provider)
     finally:
@@ -54,6 +55,7 @@ def test_openrouter_provider_initialization() -> None:
             ("HTTP-Referer", "https://app.example"),
             ("X-Title", "Market Data AI"),
         )
+        assert provider._model.extra_body == {"reasoning": {"enabled": True}}
         assert "openrouter-test-key" not in repr(provider)
     finally:
         asyncio.run(provider.aclose())

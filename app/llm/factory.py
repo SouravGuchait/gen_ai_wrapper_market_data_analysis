@@ -20,6 +20,9 @@ def create_llm_provider(settings: Settings) -> OpenAICompatibleProvider:
         timeout=config.timeout_seconds,
         max_retries=0,
         default_headers=dict(config.extra_headers),
+        extra_body=(
+            {"reasoning": {"enabled": True}} if config.provider_name == "openrouter" else None
+        ),
     )
     model.max_tokens = settings.llm_max_output_tokens
     return OpenAICompatibleProvider(config, model, asyncio.sleep)
