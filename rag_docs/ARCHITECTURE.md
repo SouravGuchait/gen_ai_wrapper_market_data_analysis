@@ -19,9 +19,8 @@ docs/genai_architecture.png - project architecture diagram.
 9. Redis caching for token and latency optimization.
 10. LangGraph workflow orchestration.
 11. LangSmith observability.
-12. Gradio interface for independent testing.
-13. Production deployment on AWS ECS Fargate.
-14. AWS Bedrock provider integration at deployment stage.
+12. Production deployment on AWS ECS Fargate.
+13. AWS Bedrock provider integration at deployment stage.
 Feature 001 builds only the FastAPI foundation and integration boundary. It does not add chat or an LLM.
 
 ## Later, separately approved features

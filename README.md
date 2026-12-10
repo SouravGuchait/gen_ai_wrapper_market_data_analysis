@@ -2,6 +2,8 @@
 
 A new, independent FastAPI service for an AI assistant that will consume the existing Market Data Intelligence Platfrom.
 
+`docs/mda-ai-assisted-hld.png` is the high-level design. Sections 1–6 are the existing platform. Section 7 is rule interpretation before file ingest and before price rows. Section 8 is the appended assistant paths.
+
 ## Repository boundary
 This repository owns only the AI service. The Django application remains in its current repository and keeps its own configuration, tests, and CI/CD. This service has its own tests, configuration, and CI. Communication is through authenticated HTTP APIs, not shared Python imports or database models.
 
@@ -57,17 +59,6 @@ validate Pydantic models such as `RuleDraft`.
 Invalid structured output is not retried. Timeouts, rate limits, and provider
 outages still stop at `LLM_MAX_RETRIES`.
 
-The Gradio playground is a separate Compose profile. It posts to the FastAPI
-chat endpoint and does not create a provider client. Start it with:
-
-```bash
-docker compose --profile playground up --build playground
-```
-
-Set `GRADIO_API_BASE_URL` before running
-`python -m app.playground.gradio_app` outside Compose. Paste a Django access
-token into the playground. Do not put a provider key there.
-
 The standard suite mocks LangChain, Django, Pinecone, and embeddings. It does
 tests.
 
@@ -83,8 +74,6 @@ LangChain model which approved read-only tool to call. Questions about "my"
 instruments use only that portfolio list. The explanation names the portfolio
 and does not print its id. An empty Django series says that no
 candle aggregation or daily bars exist for the requested instrument and window.
-The playground Send button uses this route when the message names an indicator
-or a return.
 `app/tools/django_analytics.py` validates the arguments and sends one GET to
 the matching Django analytics endpoint with that same Bearer token.
 Django calculates the figures. A candle read that returns no complete bars is
@@ -98,9 +87,7 @@ refused without a Django call.
 The response envelope is the usual `success` / `data` / `errors` wrapper.
 `data` contains `answer`, `intent`, the Django `data` payload, empty
 `sources`, and `status`. Assistant analytics replies do not echo Django
-paths or RAG titles. Analytics `401` and `403` are not retried. The Gradio
-playground Analytics button posts to this route and does not create a
-provider client.
+paths or RAG titles. Analytics `401` and `403` are not retried.
 
 ## Pinecone RAG knowledge base
 

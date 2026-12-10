@@ -1,5 +1,29 @@
 # Self-Improvement & Engineering Learning Log
 
+## 2026-12-11 03:50 IST — Append the AI high-level design
+
+- **Timestamp:** 2026-12-11 03:50 IST
+- **Feature/Task:** Saved the platform high-level design as `docs/mda-ai-assisted-hld.png` and appended the rule-interpreter and assistant paths.
+- **Problems Encountered:** The chat diagram could not be copied. The earlier draft also left out how a validation rule is compiled before a file is ingested.
+- **Fixes Applied:** Kept sections 1–6 as the existing clients, API, metrics, Celery, MySQL, and observability design. Added section 7 for the draft rule graph and section 8 for LangGraph, RAG, Django analytics calls, Redis, and the read-only MySQL fallback.
+- **Key Takeaways:** Interpretation returns a compiled draft. It does not approve the rule, index it, or write PriceRecord rows. Ingestion still uses its own checks.
+- **Coding Standards Applied:** Diagram only. No service code changed.
+- **Maintenance Considerations:** Regenerate the PNG if the rule graph or the cache routes change.
+- **Improvements Made:** The design file is in the repo, so it can be copied without a screenshot of the chat.
+- **Future Improvements:** None.
+
+## 2026-12-10 23:14 IST — Remove the Gradio playground
+
+- **Timestamp:** 2026-12-10 23:14 IST
+- **Feature/Task:** Removed the local Gradio playground after the FastAPI service was deployed.
+- **Problems Encountered:** The playground, its Compose profile, and `app/tests/unit/test_playground.py` were still in the tree after they stopped being used.
+- **Fixes Applied:** Deleted `app/playground/gradio_app.py` and `app/tests/unit/test_playground.py`. Dropped the `gradio` pin, the Compose `playground` service, and the `GRADIO_*` example variables.
+- **Key Takeaways:** Chat and analytics stay on the FastAPI routes. A local UI is not required once the service is deployed.
+- **Coding Standards Applied:** No service behavior changed. Docs that described the current playground were updated; older log entries were left as history.
+- **Maintenance Considerations:** `requirements.txt` and `pyproject.toml` no longer install Gradio. Rebuild the image so an existing environment drops the unused package.
+- **Improvements Made:** The deployed service no longer carries a second HTTP client UI or tests that only covered it.
+- **Future Improvements:** None.
+
 ## 2026-11-30 02:30 IST — Allowlist RETRIEVAL_AND_CACHE.md
 
 - **Timestamp:** 2026-11-30 02:30 IST

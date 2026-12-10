@@ -43,9 +43,6 @@ redis>=6.3.0,<7.0.0
 # LangSmith
 langsmith>=0.1.0,<1.0.0
 
-# Gradio
-gradio>=5.0.0,<7.0.0
-
 # Documentation processing
 pypdf>=5.0.0,<7.0.0
 python-docx>=1.1.0,<2.0.0
